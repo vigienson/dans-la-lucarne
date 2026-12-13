@@ -1,6 +1,6 @@
 /* Dans la Lucarne : données, synchronisation avec le Google Sheet, outils communs */
 'use strict';
-const VERSION_APP = '4.0';
+const VERSION_APP = '4.4';
 const API_URL = ((window.PFT_CONFIG || {}).apiUrl || '').trim();
 const TABLES = ['Reglages', 'Saisons', 'Joueurs', 'Rencontres', 'Matchs', 'Buts', 'Images', 'Parents', 'Propositions'];
 
@@ -39,12 +39,19 @@ function wipeLocal() {
   SERVER = null; SERVER_STR = ''; OUTBOX = []; REJECTED = []; GONE = {}; ME = null; IMG.mem = {};
   rebuildDb();
 }
+let INIT_LIVE_MID = '';
 (function readLink() {
-  const m = /[#&?]cle=([A-Za-z0-9]{64})/.exec(location.hash + '&' + location.search);
-  if (!m) return;
-  if (CODE && CODE !== m[1]) { try { Object.keys(localStorage).filter(k => k.indexOf('pft:') === 0 && k !== 'pft:dev').forEach(k => localStorage.removeItem(k)); } catch (e) {} SERVER = null; OUTBOX = []; ME = null; }
-  CODE = m[1]; LS.set('code', CODE);
-  try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  const src = location.hash + '&' + location.search;
+  const lv = /[#&?]live=([A-Za-z0-9_-]+)/.exec(src);
+  if (lv) INIT_LIVE_MID = lv[1];
+  const m = /[#&?]cle=([A-Za-z0-9]{64})/.exec(src);
+  if (m) {
+    if (CODE && CODE !== m[1]) { try { Object.keys(localStorage).filter(k => k.indexOf('pft:') === 0 && k !== 'pft:dev').forEach(k => localStorage.removeItem(k)); } catch (e) {} SERVER = null; OUTBOX = []; ME = null; }
+    CODE = m[1]; LS.set('code', CODE);
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  } else if (lv) {
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  }
 })();
 const userRole = () => ME && ME.role ? ME.role : (CODE.length === 64 ? 'parent' : 'admin');
 const isParent = () => userRole() === 'parent';
@@ -52,11 +59,11 @@ const isCoach = () => userRole() === 'coach';
 const isAdmin = () => userRole() === 'admin';
 const canManage = () => isAdmin() || isCoach();
 /* actions permises en consultation parent (les autres sont cachées et bloquées ; le script refuse aussi) */
-const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'listFilter', 'listSeason', 'mTab', 'openEvent', 'openMatch', 'palSeason', 'palSort', 'palTSeason', 'palCat', 'shareImg', 'shareTxt', 'shareCompo', 'shareFiche', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'medOpen', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut', 'themeToggle', 'seasonOptOut', 'seasonBarClose', 'seasonBarGo', 'cView', 'sqView', 'sqPoste', 'playMatchHl', 'playEventHl', 'redacOpen', 'redacShare']);
-const RO_SCREENS = new Set(['home', 'list', 'event', 'match', 'live', 'squad', 'fiche', 'palmares', 'settings', 'welcome', 'acces']);
+const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'listFilter', 'listSeason', 'mTab', 'openEvent', 'openMatch', 'openLiveScore', 'lsTab', 'lsRefresh', 'lsSound', 'lsWake', 'lsReplay', 'lsAudioUnlock', 'palSeason', 'palSort', 'palTSeason', 'palCat', 'shareImg', 'shareTxt', 'shareCompo', 'shareFiche', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'medOpen', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut', 'themeToggle', 'seasonOptOut', 'seasonBarClose', 'seasonBarGo', 'cView', 'sqView', 'sqPoste', 'playMatchHl', 'playEventHl', 'redacOpen', 'redacShare']);
+const RO_SCREENS = new Set(['home', 'list', 'event', 'match', 'live', 'livescore', 'squad', 'fiche', 'palmares', 'settings', 'welcome', 'acces']);
 /* écrans et actions réservés exclusivement à l'administrateur (refusés au Coach comme au Parent) */
 const ADMIN_ONLY_SCREENS = new Set(['setup', 'endSeason', 'parents', 'props', 'themes']);
-const ADMIN_ONLY_ACT = new Set(['setSuivi', 'pAdd', 'pSend', 'pAcc', 'pRole', 'pAdm', 'pDel', 'pKids', 'propOk', 'propNo', 'szPrev', 'szSave', 'szReset']);
+const ADMIN_ONLY_ACT = new Set(['setSuivi', 'pAdd', 'pSend', 'pAcc', 'pRole', 'pAdm', 'pDel', 'pKids', 'propOk', 'propNo', 'szPrev', 'szSave', 'szReset', 'demoLive', 'demoSim', 'demoReplay']);
 let SYNC = { busy: false, last: LS.get('lastSync', 0), error: '', sheetUrl: LS.get('sheetUrl', '') };
 
 function emptyDb() { const d = {}; TABLES.forEach(t => d[t] = {}); return d; }
@@ -169,6 +176,7 @@ async function flush() {
       rebuildDb();
       /* premier lancement sur un téléphone : le club est déjà configuré dans le Sheet, on ouvre directement l'accueil */
       if (typeof NAV !== 'undefined' && NAV[NAV.length - 1].s === 'setup' && !(NAV[NAV.length - 1].p || {}).edit && curSeason()) { NAV = [{ s: 'home', p: {} }]; render(); return; }
+      if (typeof openLiveDeepLink === 'function' && openLiveDeepLink()) { if (OUTBOX.length) flushSoon(refused ? 2000 : 50); return; }
       if (OUTBOX.length) flushSoon(refused ? 2000 : 50); else if (JSON.stringify(DB) !== before) refresh(); else refreshStatus();
     } else { if (OUTBOX.length) flushSoon(refused ? 2000 : 50); else refreshStatus(); }
     if (!hadFirst) setupWake();
@@ -231,10 +239,12 @@ setInterval(() => { if (OUTBOX.length || SYNC.busy) refreshStatus(); }, 5000);
 let PULL_AT = Date.now();
 setInterval(() => {
   if (document.visibilityState !== 'visible' || !API_URL || !CODE || SYNC.busy) return;
-  /* V2 : pendant un match en direct, les spectateurs (parents & coachs) se mettent à jour toutes les 12 s */
-  const live = (isParent() || isCoach()) && rows('Matchs').some(m => m.statut === 'en_cours');
-  if (Date.now() - PULL_AT >= (live ? 12000 : 40000)) { PULL_AT = Date.now(); flush(); }
-}, 4000);
+  const onWatch = typeof cur === 'function' && cur().s === 'livescore' && !(cur().p || {}).demo;
+  const hasLive = rows('Matchs').some(m => m.statut === 'en_cours');
+  /* V4.4 : 8 s sur l'écran Score en direct, 12 s ailleurs pour les spectateurs pendant un direct, 40 s sinon */
+  const wait = onWatch && hasLive ? 8000 : ((isParent() || isCoach()) && hasLive ? 12000 : 40000);
+  if (Date.now() - PULL_AT >= wait) { PULL_AT = Date.now(); flush(); }
+}, 3000);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden' && API_URL && CODE && OUTBOX.length && navigator.sendBeacon) {
     /* les opérations sont rejouables sans risque : elles seront renvoyées normalement à la prochaine ouverture */

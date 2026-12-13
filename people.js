@@ -469,7 +469,10 @@ function displaySettingsCard(adm) {
     h += '<div class="rg-row"><div><b>' + scfg.ic + ' Thème ' + esc(scfg.name) + '</b><small>Habillage temporaire actif (cartes, décor du terrain et ambiance)</small></div>' +
       '<label class="tgl"><input type="checkbox" id="rgSeason"' + (!sraw.optedOut ? ' checked' : '') + '><i></i></label></div>';
   }
-  if (adm) h += '<button type="button" class="btn2" data-a="go" data-s="themes">🎨 Thèmes de saison (dates & aperçu)</button>';
+  if (adm) {
+    h += '<button type="button" class="btn2" data-a="go" data-s="themes">🎨 Thèmes de saison (dates & aperçu)</button>';
+    h += '<button type="button" class="btn2" data-a="demoLive">🧪 Simuler un « Score en direct » (Démo)</button>';
+  }
   h += '</div>';
   return h;
 }
@@ -1207,10 +1210,20 @@ function distinctionSheet(e) {
   draw();
 }
 /* ---------- démarrage ---------- */
+function openLiveDeepLink() {
+  if (typeof INIT_LIVE_MID === 'undefined' || !INIT_LIVE_MID) return false;
+  const m = DB.Matchs[INIT_LIVE_MID];
+  if (!m) return false;
+  INIT_LIVE_MID = '';
+  NAV = [{ s: 'home', p: {} }, { s: m.statut === 'en_cours' ? 'livescore' : 'match', p: { mid: m.id, t: m.statut === 'en_cours' ? 'direct' : 'tl' } }];
+  try { history.replaceState({ n: 1 }, ''); history.pushState({ n: 2 }, ''); } catch (e) {}
+  render();
+  return true;
+}
 (function boot() {
   rebuildDb();
   try { history.replaceState({ n: 1 }, ''); } catch (e) {}
-  render();
+  if (!openLiveDeepLink()) render();
   if (API_URL && CODE) flush();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && API_URL && CODE) flush(); });
   window.addEventListener('online', () => flushSoon(500));

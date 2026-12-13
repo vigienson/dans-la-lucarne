@@ -155,31 +155,248 @@ function fxNext() {
 }
 function fxStop() { FX_Q.length = 0; $$('.fx-ov').forEach(x => x.remove()); FX_BUSY = false; }
 
-function fxKickoff(m) {
-  const S = curSeason() || {};
+/* ---------- 2b. Commentaires TV enthousiastes, sobres & bienveillants (déterministes) ---------- */
+function fxHash(str, len) {
+  let h = 0; const s = String(str || '');
+  for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+  return Math.abs(h) % Math.max(1, len);
+}
+function fxPick(seed, arr) { return arr[fxHash(seed, arr.length)]; }
+function fxClubName() { const S = curSeason() || {}; return S.abrev || S.club || 'Nous'; }
+function fxPlayerName(id, customPlayers) {
+  if (!id) return '';
+  if (customPlayers && customPlayers[id]) return customPlayers[id].nom || '';
+  return pname(id) || '';
+}
+
+function commentKickoff(m) {
+  const adv = (m && m.adversaire) || 'l\'adversaire', cl = fxClubName();
+  return fxPick('ko_' + (m && m.id) + '_' + adv, [
+    'C\'est parti face à ' + adv + ' ! Les enfants sont en place, bon match à toute l\'équipe !',
+    'Coup d\'envoi donné contre ' + adv + ' ! Place au jeu et au plaisir sur le terrain !',
+    'Le match face à ' + adv + ' est lancé ! Allez ' + cl + ', on joue ensemble avec le sourire !'
+  ]);
+}
+function commentGoal(m, g, bpBefore, bcBefore, bpAfter, bcAfter, scorerCount, customPlayers) {
+  const adv = (m && m.adversaire) || 'l\'adversaire', cl = fxClubName();
+  const bNom = g.special === 'inconnu' ? 'un joueur de ' + cl : (fxPlayerName(g.buteur, customPlayers) || cl);
+  const pNom = fxPlayerName(g.passeur, customPlayers);
+  const seed = String(g.id || '') + '_' + num(g.minute) + '_' + bpAfter + '_' + bcAfter;
+
+  if (g.camp === 'eux') {
+    if (bpAfter > bcAfter) return fxPick(seed, [
+      adv + ' réduit l\'écart, mais ' + cl + ' garde la main. On reste concentrés !',
+      'But adverse, rien d\'inquiétant : les enfants gardent l\'avantage et le sourire !',
+      adv + ' trouve la faille, mais ' + cl + ' reste devant. On continue de jouer simple !'
+    ]);
+    if (bpAfter === bcAfter) return fxPick(seed, [
+      adv + ' revient à hauteur. Tout reste ouvert, allez les enfants !',
+      'Égalisation de ' + adv + '. Belle occasion de montrer tout le collectif de l\'équipe !',
+      'Score de parité ! Le match est disputé, on garde confiance !'
+    ]);
+    return fxPick(seed, [
+      adv + ' marque, mais on ne baisse pas les bras : il reste du temps pour réagir !',
+      'But pour ' + adv + '. Tête haute, on continue de jouer ensemble !',
+      adv + ' prend l\'avantage, mais rien n\'est joué : courage les enfants !'
+    ]);
+  }
+  if (g.special === 'csc') {
+    return fxPick(seed, [
+      'Le pressing de ' + cl + ' fait mouche : l\'adversaire pousse le ballon dans son propre but !',
+      'Contre son camp adverse ! La pression collective de l\'équipe finit par payer.',
+      'CSC adverse ! L\'envie mise sur le terrain provoque l\'erreur, bien joué l\'équipe !'
+    ]);
+  }
+  if (scorerCount >= 4) {
+    return bNom + ' inscrit son ' + scorerCount + 'e but !' + (pNom ? ' Encore un superbe service de ' + pNom + ' !' : ' Quelle performance incroyable !');
+  }
+  if (scorerCount === 3) {
+    return bNom + ' signe un magnifique triplé !' + (pNom ? ' Superbe passe décisive de ' + pNom + ' pour conclure !' : ' Quelle réussite aujourd\'hui !');
+  }
+  if (scorerCount === 2) {
+    return 'Et de deux pour ' + bNom + ' !' + (pNom ? ' Magnifique passe décisive de ' + pNom + ', quelle belle entente !' : ' Belle finition tout en maîtrise !');
+  }
+  if (bpBefore === 0 && bcBefore === 0) {
+    return pNom
+      ? 'Superbe entame ! ' + pNom + ' trouve parfaitement ' + bNom + ' qui ouvre le score !'
+      : 'Quelle belle entrée en matière ! ' + bNom + ' lance idéalement l\'équipe !';
+  }
+  if (bpAfter === bcAfter) {
+    return pNom
+      ? 'Égalisation méritée ! Beau jeu collectif entre ' + pNom + ' et ' + bNom + ' !'
+      : 'On revient à hauteur grâce à ' + bNom + ' ! Superbe réaction collective !';
+  }
+  if (bpBefore <= bcBefore && bpAfter > bcAfter) {
+    return pNom
+      ? cl + ' passe devant ! Service précis de ' + pNom + ' et belle conclusion de ' + bNom + ' !'
+      : 'Quel caractère ! ' + bNom + ' permet à l\'équipe de prendre l\'avantage !';
+  }
+  if (pNom) {
+    return fxPick(seed, [
+      'Superbe action collective ! ' + pNom + ' offre un ballon parfait à ' + bNom + ' qui conclut !',
+      'Joli duo : ' + pNom + ' à la passe décisive, ' + bNom + ' à la finition. Bravo les enfants !',
+      'Magnifique une-deux avec ' + pNom + ' à la passe pour ' + bNom + ' ! Du très beau jeu !'
+    ]);
+  }
+  return fxPick(seed, [
+    'Jolie inspiration de ' + bNom + ' qui trouve le chemin des filets !',
+    'Belle finition de ' + bNom + ' ! L\'équipe joue avec envie et justesse.',
+    bNom + ' fait parler sa précision ! Bravo pour cet effort collectif !'
+  ]);
+}
+function commentHalf(m, bp, bc) {
+  const cl = fxClubName();
+  if (bp > bc) return 'Belle première mi-temps de ' + cl + ' qui rentre à la pause devant (' + bp + '–' + bc + '). On s\'hydrate et on garde ce bel état d\'esprit !';
+  if (bp === bc) return 'Score de parité à la pause (' + bp + '–' + bc + '). Match équilibré et disputé, tout reste à jouer en seconde période !';
+  return 'Petite pause bien méritée (' + bp + '–' + bc + '). On souffle un coup et on repart encore plus forts en 2e mi-temps !';
+}
+function commentSecond(m) {
+  return 'C\'est reparti pour la 2e mi-temps ! Allez ' + fxClubName() + ', on continue de se faire plaisir !';
+}
+function commentEnd(m, bp, bc) {
+  const cl = fxClubName(), tab = m && m.tab && m.tab.nous != null ? m.tab : null;
+  if (tab) {
+    const won = num(tab.nous) > num(tab.eux);
+    return won
+      ? 'Victoire au bout du suspense aux tirs au but (' + tab.nous + '–' + tab.eux + ') ! Quel sang-froid de toute l\'équipe !'
+      : 'Fin du match après les tirs au but (' + tab.nous + '–' + tab.eux + '). Immense bravo aux enfants pour leur courage jusqu\'au bout !';
+  }
+  if (bp > bc) return 'Victoire de ' + cl + ' (' + bp + '–' + bc + ') ! Bravo à toute l\'équipe pour ce superbe match et ce bel esprit collectif !';
+  if (bp === bc) return 'Match nul (' + bp + '–' + bc + ') après une belle rencontre. Fier de l\'engagement de tous les enfants !';
+  return 'Fin du match (' + bp + '–' + bc + '). Tête haute les enfants, on retient le positif et on continue de progresser ensemble !';
+}
+
+/* Construit le fil commenté complet et déterministe d'un match (utilisé en direct ET après-match) */
+function buildLiveFeed(m, opts) {
+  opts = opts || {};
+  const gs = opts.goals || goalsOf(m.id);
+  const cfg = opts.cfg || mtCfg(m);
+  const c = opts.chrono || chronoOf(m);
+  const done = opts.done != null ? opts.done : isDone(m);
+  const customPlayers = opts.players || null;
+  const feed = [];
+
+  if (m.statut !== 'prevu') {
+    feed.push({ kind: 'kickoff', id: 'ko_' + m.id, min: 0, text: commentKickoff(m) });
+  }
+  const hasTwo = cfg.n === 2;
+  const htMin = cfg.min || (c.h1 ? Math.max(1, Math.round(c.h1 / 60000)) : 0);
+  const showHt = hasTwo && (c.mt || c.half === 2 || (done && (htMin > 0 || gs.some(g => num(g.minute) > 0))));
+  const show2nd = hasTwo && (c.half === 2 || (done && showHt));
+  let htInserted = false, bp = 0, bc = 0;
+  const scCnt = {};
+
+  const insertHalf = () => {
+    if (htInserted || !showHt) return;
+    htInserted = true;
+    const hMin = htMin || Math.max(1, Math.round((gs.reduce((a, x) => Math.max(a, num(x.minute)), 0) || 20) / 2));
+    feed.push({ kind: 'half', id: 'ht_' + m.id, min: hMin, sc: bp + '–' + bc, bp, bc, text: commentHalf(m, bp, bc) });
+    if (show2nd) feed.push({ kind: 'second', id: 'h2_' + m.id, min: hMin, text: commentSecond(m) });
+  };
+
+  gs.forEach(g => {
+    const gm = num(g.minute);
+    if (showHt && !htInserted && htMin && gm > htMin) insertHalf();
+    const b0 = bp, c0 = bc;
+    if (g.camp === 'eux') bc++; else bp++;
+    let cnt = 0;
+    if (g.camp === 'nous' && g.buteur && !g.special) { scCnt[g.buteur] = (scCnt[g.buteur] || 0) + 1; cnt = scCnt[g.buteur]; }
+    const txt = commentGoal(m, g, b0, c0, bp, bc, cnt, customPlayers);
+    feed.push({ kind: 'goal', id: g.id, min: gm, sc: bp + '–' + bc, bp, bc, goal: g, text: txt });
+  });
+
+  if (showHt && !htInserted) insertHalf();
+  if (done) {
+    const endMin = Math.max(cfg.min ? cfg.min * cfg.n : 0, gs.reduce((a, x) => Math.max(a, num(x.minute)), 0));
+    const tab = m.tab && m.tab.nous != null ? ' · TAB ' + m.tab.nous + '–' + m.tab.eux : '';
+    feed.push({ kind: 'end', id: 'end_' + m.id, min: endMin, sc: bp + '–' + bc + tab, bp, bc, text: commentEnd(m, bp, bc) });
+  }
+  return feed;
+}
+
+/* Rendu HTML du fil commenté (réutilisé dans Score en direct ET en bas des fiches de match terminé) */
+function liveFeedHtml(m, opts) {
+  opts = opts || {};
+  const feed = opts.feed || buildLiveFeed(m, opts);
+  if (!feed.length) return '';
+  const rev = opts.reverse !== false;
+  const list = rev ? feed.slice().reverse() : feed;
+  const kid = opts.kidId != null ? opts.kidId : suiviId();
+  const customPlayers = opts.players || null;
+  const adv = (m && m.adversaire) || 'Adversaire';
+  const title = opts.title || 'Fil commenté du direct';
+  const demo = !!opts.demo;
+
+  let h = '<div class="card ls-feed-card"><div class="ls-feed-head"><p class="lbl">' + esc(title) + '</p>' +
+    '<span class="mu" style="font-size:12px">▶ Revoir l\'animation</span></div><div class="ls-feed">';
+  list.forEach(ev => {
+    if (ev.kind === 'goal') {
+      const g = ev.goal, opp = g.camp === 'eux', csc = g.special === 'csc';
+      const bNom = g.special === 'inconnu' ? 'Buteur inconnu' : (fxPlayerName(g.buteur, customPlayers) || fxClubName());
+      const pNom = fxPlayerName(g.passeur, customPlayers);
+      const kidIn = !opp && !csc && kid && (g.buteur === kid || g.passeur === kid);
+      const head = opp ? IC_BALL + ' But ' + esc(adv)
+        : csc ? '🎯 CSC adverse'
+          : IC_BALL + ' BUT ' + esc(bNom) + (kidIn ? ' <span class="ls-star" aria-label="Joueur suivi">★</span>' : '');
+      const sub = !opp && !csc ? (pNom ? IC_BOOT + ' Passe décisive : ' + esc(pNom) : 'Sans passe décisive') : (csc ? 'Contre son camp adverse' : '');
+      const replayAttr = demo ? 'data-a="demoReplay" data-id="' + esc(g.id) + '"' : 'data-a="lsReplay" data-mid="' + esc(m.id) + '" data-id="' + esc(g.id) + '"';
+      h += '<div class="ls-ev' + (kidIn ? ' kid' : '') + '">' +
+        '<span class="ls-min ' + (opp ? 'them' : 'us') + '">' + num(g.minute) + '\'</span>' +
+        '<div class="ls-ev-body"><div class="ls-ev-top"><span class="ls-ev-ttl sci">' + head + '</span><span class="ls-ev-sc cd">' + esc(ev.sc) + '</span></div>' +
+        (sub ? '<div class="ls-ev-sub sci' + (pNom ? ' has-p' : '') + '">' + sub + '</div>' : '') +
+        '<p class="ls-ev-comm">' + esc(ev.text) + '</p></div>' +
+        '<button type="button" class="ls-play" ' + replayAttr + ' aria-label="Revoir l\'animation du but">▶</button></div>';
+    } else {
+      const ic = ev.kind === 'kickoff' ? '🎺' : ev.kind === 'half' ? '⏸️' : ev.kind === 'second' ? '▶️' : ev.kind === 'var' ? '📺' : '🏁';
+      const lbl = ev.kind === 'kickoff' ? 'Coup d\'envoi'
+        : ev.kind === 'half' ? 'Mi-temps · ' + ev.sc
+          : ev.kind === 'second' ? 'Coup d\'envoi de la 2e mi-temps'
+            : ev.kind === 'var' ? 'VAR · But annulé'
+              : 'Coup de sifflet final · ' + ev.sc;
+      const mn = ev.kind === 'kickoff' ? '0\'' : (ev.min ? ev.min + '\'' : 'FIN');
+      h += '<div class="ls-ev sys"><span class="ls-min sys">' + esc(mn) + '</span>' +
+        '<div class="ls-ev-body"><div class="ls-ev-ttl">' + ic + ' ' + esc(lbl) + '</div>' +
+        '<p class="ls-ev-comm">' + esc(ev.text) + '</p></div></div>';
+    }
+  });
+  h += '</div></div>';
+  return h;
+}
+
+function fxKickoff(m, customComm) {
+  const S = curSeason() || {}, comm = customComm || commentKickoff(m);
   fxPush(o => {
-    o.innerHTML = '<div class="fx-in"><span class="fx-wh">' + FX_WHISTLE + '</span><b class="big">C\'EST PARTI !</b><div class="sc">' + esc(S.abrev || 'NOUS') + ' <b>VS</b> ' + esc(advAbbr(m.adversaire)) + '</div><small>Coup d\'envoi · Touche pour continuer</small></div>';
+    o.innerHTML = '<div class="fx-in"><span class="fx-wh">' + FX_WHISTLE + '</span><b class="big">C\'EST PARTI !</b><div class="sc">' + esc(S.abrev || 'NOUS') + ' <b>VS</b> ' + esc(advAbbr(m.adversaire)) + '</div><div class="fx-comm">' + esc(comm) + '</div><small>Coup d\'envoi · Touche pour continuer</small></div>';
     setTimeout(() => sfxWhistle([.55]), 180);
-    return 2400;
+    return 2900;
   });
 }
-function fxGoal(m, g, sp, sc) {
+function fxGoal(m, g, sp, sc, opts) {
+  opts = opts || {};
   const S = curSeason() || {}, opp = g.camp === 'eux', csc = g.special === 'csc';
   if (sp == null || sc == null) { const curSc = score(m); sp = curSc.p; sc = curSc.c; }
-  const [px, py, where] = pickSpot();
+  const [px, py, where] = pickSpot(fxHash((g.id || '') + num(g.minute), FX_SPOTS.length));
   const L = (22 + px * 2.76) / 320 * 100, T = (22 + py * 2) / 230 * 100;
+  const kid = opts.kidId != null ? opts.kidId : suiviId();
+  const customPlayers = opts.players || null;
+  const bNom = opp ? (m.adversaire || 'Adversaire') : csc ? 'Contre son camp adverse' : (g.special === 'inconnu' ? 'Buteur inconnu' : (fxPlayerName(g.buteur, customPlayers) || (S.abrev || 'Nous')));
+  const pNom = fxPlayerName(g.passeur, customPlayers);
+  const kidGoal = !opp && !csc && kid && g.buteur === kid;
+  const kidAssist = !opp && !csc && kid && g.passeur === kid;
+  const comm = opts.comment || commentGoal(m, g, opp ? sp : Math.max(0, sp - 1), opp ? Math.max(0, sc - 1) : sc, sp, sc, opts.scorerCount || 1, customPlayers);
   fxPush(o => {
     const title = opp ? 'BUT ADVERSE' : csc ? 'CSC !' : 'BUT !';
-    const who = opp ? (m.adversaire || 'Adversaire') : csc ? 'Contre son camp adverse' : (g.buteur ? pname(g.buteur) : (S.abrev || 'Nous'));
-    const sub = opp ? 'On ne lâche rien !' + (g.minute ? ' · ' + num(g.minute) + '\'' : '')
-      : [g.passeur ? '👟 Passe de ' + pname(g.passeur) : '', where, g.minute ? num(g.minute) + '\'' : ''].filter(Boolean).join(' · ');
+    const sub = opp ? (g.minute ? num(g.minute) + '\'' : '')
+      : [pNom ? '👟 Passe de ' + pNom : (csc ? 'Pression collective' : ''), where, g.minute ? num(g.minute) + '\'' : ''].filter(Boolean).join(' · ');
+    const kidPill = kidGoal ? '<div class="fx-kid-pill">⭐ BUT DE ' + esc(bNom.toUpperCase()) + ' !</div>'
+      : kidAssist ? '<div class="fx-kid-pill">⭐ PASSE DÉCISIVE DE ' + esc(pNom.toUpperCase()) + ' !</div>' : '';
     o.innerHTML = '<div class="fx-stage"><div class="fx-gwrap">' + FX_GOAL_SVG + '<div class="fx-bpos" style="left:' + L.toFixed(1) + '%;top:' + T.toFixed(1) + '%"><div class="fx-bx"><div class="fx-by">' + fxBallSvg(opp) + '</div></div></div></div></div>' +
-      '<div class="fx-in' + (opp ? ' opp' : '') + '" hidden><b class="big">' + title + '</b><div class="fx-slot"></div><div class="who"><span>' + esc(who) + '</span></div><small>' + esc(sub) + '</small><div class="sc">' + esc(S.abrev || 'NOUS') + ' <b>' + sp + ' – ' + sc + '</b> ' + esc(advAbbr(m.adversaire)) + '</div></div>';
+      '<div class="fx-in' + (opp ? ' opp' : '') + '" hidden>' + kidPill + '<b class="big">' + title + '</b><div class="fx-slot"></div><div class="who"><span>' + esc(bNom) + '</span></div>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '<div class="sc">' + esc(S.abrev || 'NOUS') + ' <b>' + sp + ' – ' + sc + '</b> ' + esc(advAbbr(m.adversaire)) + '</div><div class="fx-comm">' + esc(comm) + '</div></div>';
     const gw = o.querySelector('.fx-gwrap'), W = gw.clientWidth || 300, H = gw.clientHeight || 215, bp = o.querySelector('.fx-bpos');
     bp.style.setProperty('--sx', String(Math.round(W * .5 - W * L / 100)));
     bp.style.setProperty('--sy', String(Math.round(H * 1.45 - H * T / 100)));
     if (!opp && !csc && g.buteur) {
-      const cv = fxCardCanvas(g.buteur, .36);
+      const cv = fxCardCanvas(g.buteur, .34);
       if (cv) o.querySelector('.fx-slot').appendChild(cv);
     }
     sfxKick();
@@ -196,49 +413,52 @@ function fxGoal(m, g, sp, sc) {
       const card = o.querySelector('.fx-in');
       card.hidden = false;
       if (!opp) { fxBurst(o, false); sfxWhistle([.4], .42); }
-    }, 1250);
-    return opp ? 3400 : 4200;
+    }, 1220);
+    return opp ? 3700 : 4600;
   });
 }
 function fxVar(m, g) {
   const who = g && g.camp === 'eux' ? ('But ' + (m.adversaire || 'adverse')) : (g ? goalWho(g) : 'But');
   fxPush(o => {
-    o.innerHTML = '<div class="fx-in fx-var"><svg class="scr" viewBox="0 0 120 80" aria-hidden="true"><rect x="6" y="6" width="108" height="68" rx="6"/></svg><b class="big">VAR</b><div class="who"><span>' + esc(who + (g && g.minute ? ' · ' + num(g.minute) + '\'' : '')) + '</span></div><small>But annulé</small></div>';
+    o.innerHTML = '<div class="fx-in fx-var"><svg class="scr" viewBox="0 0 120 80" aria-hidden="true"><rect x="6" y="6" width="108" height="68" rx="6"/></svg><b class="big">VAR</b><div class="who"><span>' + esc(who + (g && g.minute ? ' · ' + num(g.minute) + '\'' : '')) + '</span></div><small>But annulé</small><div class="fx-comm">Correction effectuée au bord du terrain.</div></div>';
     sfxWhistle([.18, .18]);
     setTimeout(() => sfxCrowd('ooh'), 420);
-    return 2600;
+    return 2800;
   });
 }
-function fxHalf(m) {
-  const S = curSeason() || {}, s = score(m);
+function fxHalf(m, customScore) {
+  const S = curSeason() || {}, s = customScore || score(m), comm = commentHalf(m, s.p, s.c);
   fxPush(o => {
-    o.innerHTML = '<div class="fx-in"><span class="fx-wh">' + FX_WHISTLE + '</span><b class="big">MI-TEMPS</b><div class="sc">' + esc(S.abrev || 'NOUS') + ' <b>' + s.p + ' – ' + s.c + '</b> ' + esc(advAbbr(m.adversaire)) + '</div><small>Petite pause, on s\'hydrate !</small></div>';
+    o.innerHTML = '<div class="fx-in"><span class="fx-wh">' + FX_WHISTLE + '</span><b class="big">MI-TEMPS</b><div class="sc">' + esc(S.abrev || 'NOUS') + ' <b>' + s.p + ' – ' + s.c + '</b> ' + esc(advAbbr(m.adversaire)) + '</div><div class="fx-comm">' + esc(comm) + '</div></div>';
     sfxWhistle([.22, .45]);
-    return 2600;
+    return 3200;
   });
 }
 function fx2nd(m) {
-  const S = curSeason() || {};
+  const S = curSeason() || {}, comm = commentSecond(m);
   fxPush(o => {
     o.classList.add('lite');
-    o.innerHTML = '<div class="fx-in"><span class="fx-wh">' + FX_WHISTLE + '</span><b class="big">2e MI-TEMPS</b><div class="sc">' + esc(S.abrev || 'NOUS') + ' <b>VS</b> ' + esc(advAbbr(m.adversaire)) + '</div><small>C\'est reparti !</small></div>';
+    o.innerHTML = '<div class="fx-in"><span class="fx-wh">' + FX_WHISTLE + '</span><b class="big">2e MI-TEMPS</b><div class="sc">' + esc(S.abrev || 'NOUS') + ' <b>VS</b> ' + esc(advAbbr(m.adversaire)) + '</div><div class="fx-comm">' + esc(comm) + '</div></div>';
     sfxWhistle([.5]);
-    return 2200;
+    return 2500;
   });
 }
-function fxEnd(m) {
-  const S = curSeason() || {}, s = score(m), r = result(m);
+function fxEnd(m, customScore) {
+  const S = curSeason() || {}, s = customScore || score(m);
+  const r = customScore ? (s.p > s.c ? 'V' : s.p === s.c ? 'N' : 'D') : result(m);
+  const tab = m && m.tab && m.tab.nous != null ? ' · TAB ' + m.tab.nous + '–' + m.tab.eux : '';
   const tag = r === 'V' ? '🏆 VICTOIRE !' : r === 'N' ? '🤝 MATCH NUL' : '💪 TÊTE HAUTE !';
+  const comm = commentEnd(m, s.p, s.c);
   fxPush(o => {
-    o.innerHTML = '<div class="fx-in"><span class="fx-wh">' + FX_WHISTLE + '</span><b class="big">TERMINÉ</b><div class="sc">' + esc(S.abrev || 'NOUS') + ' <b>' + s.p + ' – ' + s.c + '</b> ' + esc(advAbbr(m.adversaire)) + '</div><div class="who" style="font-size:1.7rem;color:#E9C76A">' + tag + '</div><small>Fin du match</small></div>';
+    o.innerHTML = '<div class="fx-in"><span class="fx-wh">' + FX_WHISTLE + '</span><b class="big">FIN DU MATCH</b><div class="sc">' + esc(S.abrev || 'NOUS') + ' <b>' + s.p + ' – ' + s.c + '</b> ' + esc(advAbbr(m.adversaire)) + esc(tab) + '</div><div class="who" style="font-size:1.7rem;color:#E9C76A">' + tag + '</div><div class="fx-comm">' + esc(comm) + '</div></div>';
     sfxWhistle([.2, .2, .65]);
     if (r === 'V') { fxBurst(o, false); setTimeout(() => sfxFanfare(), 450); }
-    return 3600;
+    return 4200;
   });
 }
 
-/* Surveillance en direct pour les parents (et tout spectateur qui suit un match en cours) */
-let FX_SNAP = null;
+/* Surveillance en direct pour les spectateurs (parents, coachs, et admin en aperçu Score en direct) */
+let FX_SNAP = null, LS_SCORE_POP = '';
 function liveSnapNow() {
   const out = {};
   rows('Matchs').forEach(m => {
@@ -251,19 +471,24 @@ function liveSnapNow() {
 function dllLiveWatch() {
   const curSnap = liveSnapNow(), prev = FX_SNAP;
   FX_SNAP = curSnap;
-  if (!prev || document.visibilityState !== 'visible' || !liveFxOn() || isAdmin()) return;
+  const onWatch = typeof cur === 'function' && cur().s === 'livescore' && !(cur().p || {}).demo;
+  if (!prev || document.visibilityState !== 'visible' || !liveFxOn() || (isAdmin() && !onWatch)) return;
   Object.keys(curSnap).forEach(mid => {
     const m = DB.Matchs[mid]; if (!m) return;
     if (!prev[mid]) { fxKickoff(m); return; }
     const p = prev[mid], c = curSnap[mid];
     const pIds = new Set(p.goals.map(g => g.id)), cIds = new Set(c.goals.map(g => g.id));
-    p.goals.filter(g => !cIds.has(g.id)).forEach(g => fxVar(m, g));
+    p.goals.filter(g => !cIds.has(g.id)).forEach(g => { LS_SCORE_POP = mid; fxVar(m, g); });
     const added = c.goals.filter(g => !pIds.has(g.id));
     if (added.length) {
-      let sp = 0, sc = 0;
+      LS_SCORE_POP = mid;
+      let sp = 0, sc = 0; const cnt = {};
       c.goals.forEach(g => {
+        const b0 = sp, c0 = sc;
         if (g.camp === 'eux') sc++; else sp++;
-        if (!pIds.has(g.id)) fxGoal(m, g, sp, sc);
+        let scC = 0;
+        if (g.camp === 'nous' && g.buteur && !g.special) { cnt[g.buteur] = (cnt[g.buteur] || 0) + 1; scC = cnt[g.buteur]; }
+        if (!pIds.has(g.id)) fxGoal(m, g, sp, sc, { comment: commentGoal(m, g, b0, c0, sp, sc, scC), scorerCount: scC });
       });
     }
     if (!p.mt && c.mt) fxHalf(m);
@@ -274,6 +499,100 @@ function dllLiveWatch() {
   });
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') fxStop(); else FX_SNAP = liveSnapNow(); });
+
+/* ---------- 2c. Mode Démo « Score en direct » (Admin uniquement, 100 % en mémoire, 0 écriture Sheet) ---------- */
+let DEMO_LS = null, DEMO_TIMERS = [];
+function stopDemoAuto() { DEMO_TIMERS.forEach(clearTimeout); DEMO_TIMERS = []; }
+function resetDemoMatch() {
+  stopDemoAuto(); fxStop();
+  const ps = roster(), S = curSeason() || {};
+  const kid = suiviId() || (ps[0] && ps[0].id) || '';
+  const others = ps.filter(x => x.id !== kid);
+  const p1 = kid || (ps[0] && ps[0].id) || '', p2 = (others[0] && others[0].id) || p1, p3 = (others[1] && others[1].id) || p2;
+  const placed = {};
+  const allIds = ps.slice(0, 8).map(x => x.id);
+  allIds.forEach((id, i) => { placed[i] = id; });
+  const now = Date.now();
+  const m = {
+    id: '_demo_match', rencontre: '_demo_ev', adversaire: 'ES Torcy', phase: 'Poule A', format: '8',
+    statut: 'en_cours', compo: { joueurs: ps.slice(0, 10).map(x => x.id), places: placed },
+    chrono: { start: now - 490000, off: 0, paused: null, half: 1, mt: false, h1: 0 }, tab: null
+  };
+  const g1 = { id: 'dg1', match: m.id, camp: 'nous', minute: 4, buteur: p1, passeur: p2 !== p1 ? p2 : '', special: '' };
+  const g2 = { id: 'dg2', match: m.id, camp: 'eux', minute: 7, buteur: '', passeur: '', special: '' };
+  DEMO_LS = {
+    m, e: { id: '_demo_ev', type: 'tournoi', titre: 'Tournoi Démo · ' + (S.club || 'Club'), date: todayIso(), lieu: 'dom', format: '8', mitemps: '2x15', statut: 'en_cours' },
+    cfg: { n: 2, min: 15 }, goals: [g1, g2], p1, p2, p3, auto: false
+  };
+  return DEMO_LS;
+}
+function demoAdvance(sec) {
+  if (!DEMO_LS) resetDemoMatch();
+  const c = DEMO_LS.m.chrono;
+  if (!c.start) c.start = Date.now();
+  c.start -= (sec || 115) * 1000;
+}
+function demoScoreNow() {
+  let p = 0, c = 0;
+  (DEMO_LS ? DEMO_LS.goals : []).forEach(g => { if (g.camp === 'eux') c++; else p++; });
+  return { p, c };
+}
+function demoSimAction(kind) {
+  if (!DEMO_LS) resetDemoMatch();
+  const D = DEMO_LS, m = D.m, c = m.chrono;
+  if (kind === 'reset') { resetDemoMatch(); render(); return; }
+  if (kind === 'auto') {
+    if (D.auto) { stopDemoAuto(); D.auto = false; render(); return; }
+    resetDemoMatch(); DEMO_LS.auto = true;
+    const seq = [
+      [0, 'kickoff'], [3500, 'goal_pass'], [8900, 'goal_opp'], [13600, 'half'],
+      [17600, 'second'], [21100, 'goal_csc'], [26400, 'goal_assist_kid'], [31800, 'end']
+    ];
+    DEMO_TIMERS = seq.map(([ms, k], i) => setTimeout(() => {
+      if (!DEMO_LS || cur().s !== 'livescore' || !cur().p.demo) { stopDemoAuto(); return; }
+      demoSimAction(k);
+      if (i === seq.length - 1) { DEMO_LS.auto = false; setTimeout(render, 4400); }
+    }, ms));
+    render(); return;
+  }
+  if (kind === 'kickoff') {
+    m.statut = 'en_cours'; D.goals = [];
+    Object.assign(c, { start: Date.now() - 10000, off: 0, paused: null, half: 1, mt: false, h1: 0, end: 0 });
+    render(); fxKickoff(m); return;
+  }
+  if (kind === 'half') {
+    m.statut = 'en_cours'; c.half = 1; c.mt = true; c.h1 = D.cfg.min * 60000; c.paused = Date.now();
+    render(); fxHalf(m, demoScoreNow()); return;
+  }
+  if (kind === 'second') {
+    m.statut = 'en_cours'; Object.assign(c, { half: 2, mt: false, start: Date.now() - 15000, off: 0, paused: null, end: 0 });
+    render(); fx2nd(m); return;
+  }
+  if (kind === 'end') {
+    m.statut = 'termine'; c.mt = false; c.end = Date.now();
+    render(); fxEnd(m, demoScoreNow()); return;
+  }
+  if (kind === 'var') {
+    const last = D.goals.pop(); if (!last) return toast('Aucun but à annuler.');
+    LS_SCORE_POP = m.id; render(); fxVar(m, last); return;
+  }
+  if (m.statut === 'termine' || c.mt) { m.statut = 'en_cours'; c.mt = false; c.paused = null; c.end = 0; }
+  demoAdvance(105);
+  const b0 = demoScoreNow(), beforeMin = c.half === 2 ? D.cfg.min * 60000 : 0;
+  const min = Math.max(1, Math.min(D.cfg.min * 2, Math.floor((beforeMin + Math.max(0, Date.now() - c.start)) / 60000) + 1));
+  const g = { id: 'dg_' + Date.now() + Math.floor(Math.random() * 99), match: m.id, camp: 'nous', minute: min, buteur: '', passeur: '', special: '' };
+  if (kind === 'goal_pass') { g.buteur = D.p1; g.passeur = D.p2 !== D.p1 ? D.p2 : ''; }
+  else if (kind === 'goal_solo') { g.buteur = D.p3 || D.p1; }
+  else if (kind === 'goal_assist_kid') { g.buteur = D.p2 !== D.p1 ? D.p2 : D.p1; g.passeur = D.p1 !== g.buteur ? D.p1 : ''; }
+  else if (kind === 'goal_csc') { g.special = 'csc'; }
+  else if (kind === 'goal_opp') { g.camp = 'eux'; }
+  D.goals.push(g);
+  const a1 = demoScoreNow();
+  const cnt = g.buteur ? D.goals.filter(x => x.camp === 'nous' && x.buteur === g.buteur && !x.special).length : 0;
+  const comm = commentGoal(m, g, b0.p, b0.c, a1.p, a1.c, cnt);
+  LS_SCORE_POP = m.id; render();
+  fxGoal(m, g, a1.p, a1.c, { comment: comm, scorerCount: cnt });
+}
 
 /* ---------- 3. Analyse des faits marquants & « La Rédac » (100 % positive, personnalisée, zéro doublon) ---------- */
 function eventPlayerStats(e, singleMatch) {
@@ -792,5 +1111,26 @@ function playEventHighlights(eid) {
 
 ACT.playMatchHl = (el, d) => playMatchHighlights(d.id || cur().p.mid);
 ACT.playEventHl = (el, d) => playEventHighlights(d.id || cur().p.eid);
+ACT.lsReplay = (el, d) => {
+  const m = DB.Matchs[d.mid || cur().p.mid]; if (!m) return;
+  const feed = buildLiveFeed(m);
+  const ev = feed.find(x => x.kind === 'goal' && x.id === d.id);
+  if (!ev) return;
+  const gs = goalsOf(m.id);
+  let cnt = 0;
+  for (const g of gs) { if (g.camp === 'nous' && g.buteur && g.buteur === ev.goal.buteur && !g.special) cnt++; if (g.id === ev.id) break; }
+  const wasOff = !liveFxOn(); if (wasOff) setLiveFx(true);
+  fxGoal(m, ev.goal, ev.bp, ev.bc, { comment: ev.text, scorerCount: cnt });
+  if (wasOff) setTimeout(() => setLiveFx(false), 100);
+};
+ACT.demoLive = () => { if (!isAdmin()) return; resetDemoMatch(); go('livescore', { demo: 1, t: 'direct' }); };
+ACT.demoSim = (el, d) => { if (!isAdmin()) return; demoSimAction(d.k); };
+ACT.demoReplay = (el, d) => {
+  if (!DEMO_LS) return;
+  const feed = buildLiveFeed(DEMO_LS.m, { goals: DEMO_LS.goals, cfg: DEMO_LS.cfg, chrono: DEMO_LS.m.chrono, done: DEMO_LS.m.statut === 'termine' });
+  const ev = feed.find(x => x.kind === 'goal' && x.id === d.id);
+  if (!ev) return;
+  fxGoal(DEMO_LS.m, ev.goal, ev.bp, ev.bc, { comment: ev.text });
+};
 
-window.DLL_FX = { fxKickoff, fxGoal, fxVar, fxHalf, fx2nd, fxEnd, dllLiveWatch, playMatchHighlights, playEventHighlights, redacSectionHtml, liveFxOn, setLiveFx };
+window.DLL_FX = { fxKickoff, fxGoal, fxVar, fxHalf, fx2nd, fxEnd, dllLiveWatch, buildLiveFeed, liveFeedHtml, playMatchHighlights, playEventHighlights, redacSectionHtml, liveFxOn, setLiveFx, resetDemoMatch, demoSimAction, stopDemoAuto };

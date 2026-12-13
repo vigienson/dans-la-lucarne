@@ -16,7 +16,14 @@ window.addEventListener('popstate', () => {
 });
 
 const SCREENS = {}, ACT = {};
-let LIVE_T = 0;
+let LIVE_T = 0, LS_WAKE = null;
+async function toggleWakeLock(on) {
+  try {
+    if (!on) { if (LS_WAKE) { await LS_WAKE.release(); LS_WAKE = null; } return false; }
+    if ('wakeLock' in navigator) { LS_WAKE = await navigator.wakeLock.request('screen'); LS_WAKE.addEventListener('release', () => { LS_WAKE = null; }); return true; }
+  } catch (e) {}
+  return false;
+}
 function isConfigured() { return !!curSeason() && (!!CODE || !API_URL); }
 /* V2 : écran d'accès (pas de code ou lien), consultation pour les parents */
 function route() {
@@ -34,6 +41,11 @@ function route() {
 }
 function render() {
   clearInterval(LIVE_T);
+  const _c0 = cur();
+  if (_c0.s !== 'livescore') {
+    if (LS_WAKE) toggleWakeLock(false);
+    if (typeof stopDemoAuto === 'function') stopDemoAuto();
+  }
   route();
   const c = cur();
   applySeason(c.s === 'acces' || c.s === 'setup');
@@ -157,10 +169,15 @@ ACT.openEvent = (el, d) => {
     const m = matchesOf(e.id)[0];
     if (!m) return go('event', { eid: e.id });
     if (m.statut === 'prevu') return go(isParent() ? 'match' : 'compo', { mid: m.id });
-    if (m.statut === 'en_cours') return go('live', { mid: m.id });
+    if (m.statut === 'en_cours') return go(isParent() ? 'livescore' : 'live', { mid: m.id });
     return go('match', { mid: m.id });
   }
   go('event', { eid: e.id });
+};
+ACT.openLiveScore = (el, d) => {
+  const m = DB.Matchs[d.id]; if (!m) return;
+  const sh = $('#sheet'); if (!sh.hidden) { sh.hidden = true; sh.innerHTML = ''; }
+  go('livescore', { mid: m.id, t: 'direct' });
 };
 
 /* carte saison palmarès (partagée entre l'accueil Coach et l'onglet Palmarès) */
@@ -181,6 +198,37 @@ function seasonCardHtml(s, opts) {
 }
 
 /* ---------- accueil éditorial V4 ---------- */
+function livePeriodTxt(m, cfg, c) {
+  cfg = cfg || mtCfg(m); c = c || chronoOf(m);
+  if (isDone(m)) return 'Terminé';
+  if (c.mt) return 'Mi-temps';
+  if (c.paused) return 'Pause';
+  return cfg.n === 1 ? 'En cours' : c.half === 2 ? '2e MT' : '1re MT';
+}
+function liveScoreHeroHome(m, e) {
+  const S = curSeason() || {}, sc = score(m), gs = goalsOf(m.id), c = chronoOf(m), cfg = mtCfg(m);
+  const last = gs[gs.length - 1];
+  const lastTxt = last
+    ? (last.camp === 'eux'
+      ? '🔴 ' + num(last.minute) + '\' · But ' + (m.adversaire || 'adverse')
+      : last.special === 'csc'
+        ? '🎯 ' + num(last.minute) + '\' · CSC adverse'
+        : '⚽ ' + num(last.minute) + '\' · ' + goalWho(last) + (last.passeur ? ' (👟 ' + pname(last.passeur) + ')' : ''))
+    : '⏱️ Coup d\'envoi donné, en attente du 1er but';
+  const ctx = [e.type === 'amical' ? 'Match amical' : evTitle(e), m.phase ? phLabel(m.phase) : '', 'à ' + (m.format || e.format || 8)].filter(Boolean).join(' · ');
+  let h = '<div class="ls-hero"><div class="ls-top"><span class="live-pill"><span class="dot pulse"></span>EN DIRECT · <span class="home-clk" data-mid="' + m.id + '">' + (c.mt ? 'MT' : fmtClock(elapsed(m))) + '</span> · ' + esc(livePeriodTxt(m, cfg, c)) + '</span><span class="ls-ctx">' + esc(ctx) + '</span></div>';
+  h += '<div class="live-score-row"><div class="side">' + clubBadge(40) + '<span>' + esc(S.abrev || 'NOUS') + '</span></div><div class="sc">' + sc.p + ' – ' + sc.c + '</div><div class="side">' + VS(38) + '<span>' + esc(advAbbr(m.adversaire)) + '</span></div></div>';
+  h += '<canvas class="mom-cv" data-mid="' + m.id + '" data-compact="1" style="width:100%" aria-label="Momentum en direct"></canvas>';
+  h += '<div class="ls-last"><span>' + esc(lastTxt) + '</span></div>';
+  if (isParent()) {
+    h += '<button type="button" class="ls-cta" data-a="openLiveScore" data-id="' + m.id + '"><span class="dot pulse" style="background:#fff"></span><span>SCORE EN DIRECT</span><span>›</span></button>';
+  } else {
+    h += '<div class="row" style="gap:8px"><button type="button" class="ls-cta" style="flex:1;min-height:46px;font-size:15px" data-a="openLiveScore" data-id="' + m.id + '"><span class="dot pulse" style="background:#fff"></span><span>SCORE EN DIRECT</span></button>' +
+      '<button type="button" class="btn" style="flex:1;min-height:46px;font-size:16px" data-a="go" data-s="live" data-p=\'{"mid":"' + m.id + '"}\'>✏️ Saisie Direct</button></div>';
+  }
+  h += '</div>';
+  return h;
+}
 function liveHomeCard(e) {
   const ms = matchesOf(e.id), r = eventResult(e), lm = ms.find(m => m.statut === 'en_cours');
   const S = curSeason() || {};
@@ -189,7 +237,7 @@ function liveHomeCard(e) {
     return '<button type="button" class="live-card" data-a="openEvent" data-id="' + e.id + '" style="text-align:left;color:inherit">' +
       '<div class="live-top"><span class="live-pill"><span class="dot pulse"></span>En direct · ' + curMinute(lm) + '\'</span><span>' + esc(TYPE_LBL[e.type]) + ' · à ' + esc(lm.format || e.format || 8) + '</span></div>' +
       '<div class="live-score-row"><div class="side">' + clubBadge(36) + '<span>' + esc(S.abrev || 'NOUS') + '</span></div><div class="sc">' + sc.p + ' – ' + sc.c + '</div><div class="side">' + VS(34) + '<span>' + esc(advAbbr(lm.adversaire)) + '</span></div></div>' +
-      '<div class="row" style="justify-content:space-between"><span class="mu">' + esc(e.type === 'amical' ? fdate(e.date, true) : evTitle(e)) + '</span><span class="live-cta" style="color:var(--c2);font-weight:800">' + (isParent() ? 'Suivre le direct ›' : 'Reprendre le direct ›') + '</span></div></button>';
+      '<div class="row" style="justify-content:space-between"><span class="mu">' + esc(e.type === 'amical' ? fdate(e.date, true) : evTitle(e)) + '</span><span class="live-cta" style="color:var(--c2);font-weight:800">' + (isParent() ? 'Score en direct ›' : 'Reprendre le direct ›') + '</span></div></button>';
   }
   const pm = ms[0], placed = pm && pm.compo ? Object.keys(pm.compo.places || {}).length : 0;
   const sub = [fdate(e.date, true), e.heure, LIEU_LBL[e.lieu], 'à ' + (e.format || 8)].filter(Boolean).join(' · ');
@@ -226,10 +274,14 @@ SCREENS.home = () => {
   const S = curSeason(), pid = suiviId(), p = pid ? player(pid) : null;
   const st = p ? stats(S.id, pid) : stats(S.id), kids = isParent() ? myKids() : [];
   const evs = eventsOf(S.id), live = evs.filter(e => e.statut !== 'termine');
+  const liveMatches = [];
+  live.forEach(e => matchesOf(e.id).filter(m => m.statut === 'en_cours').forEach(m => liveMatches.push({ m, e })));
+  const liveEventIds = new Set(liveMatches.map(x => x.e.id));
   const subHead = [S.categorie, 'Saison ' + (S.libelle || ''), isCoach() ? 'Coach' : ''].filter(Boolean).join(' · ');
   let h = topBar(S.club || 'Mon club', subHead, { home: true, right: themeToggleBtn() });
   h += '<div class="main">';
   h += seasonBarHtml();
+  liveMatches.forEach(({ m, e }) => { h += liveScoreHeroHome(m, e); });
   if (isCoach() || !p) {
     /* Vue Coach (ou sans enfant suivi) : résumé du palmarès d'équipe en tête de l'accueil */
     h += seasonCardHtml(S, { teamOnly: true, toPalmares: true });
@@ -245,7 +297,7 @@ SCREENS.home = () => {
   }
   const nProp = isAdmin() ? rows('Propositions').filter(x => x.statut === 'attente').length : 0;
   if (nProp) h += '<button type="button" class="card" data-a="go" data-s="props" style="flex-direction:row;align-items:center;background:#3A2A12;color:#FFC46B;border-color:#7A561F;font-weight:700">' + ICON.cam + '<span style="flex:1;text-align:left">' + nProp + ' photo' + (nProp > 1 ? 's proposées' : ' proposée') + ' par les parents</span><span>Voir ›</span></button>';
-  live.forEach(e => { h += liveHomeCard(e); });
+  live.filter(e => !liveEventIds.has(e.id)).forEach(e => { h += liveHomeCard(e); });
   h += '<button type="button" class="newbig" data-a="newPick"><span class="plus">' + ICON.plus + '</span><span><b>Nouvelle rencontre</b><small>Match amical · Plateau · Tournoi</small></span></button>';
   const recent = evs.filter(e => e.statut === 'termine');
   if (recent.length) {
@@ -262,7 +314,15 @@ SCREENS.home = () => {
     h += statBoard('Saison ' + (S.libelle || '') + ' de ' + (p.nom || ''), [['pitch', st.mj, plural(st.mj, 'match', 'matchs').replace(/^\d+ /, '')], ['ball', st.b, 'buts', 'var(--c2)'], ['boot', st.pd, 'passes D'], ['ga', st.b + st.pd, 'G/A', 'var(--c2)'], ['star', st.v, 'victoires', 'var(--win)']]);
   }
   h += '</div>';
-  return { html: h, tab: 'home' };
+  return { html: h, tab: 'home', after: liveMatches.length ? () => {
+    LIVE_T = setInterval(() => {
+      $$('.home-clk').forEach(el => {
+        const mm = DB.Matchs[el.dataset.mid]; if (!mm) return;
+        const cc = chronoOf(mm);
+        el.textContent = cc.mt ? 'MT' : fmtClock(elapsed(mm));
+      });
+    }, 1000);
+  } : null };
 };
 /* bilan d'une série de matchs : matchs, buts marqués, buts encaissés, puis V / N / D en couleurs */
 function summaryBoard(o) {
@@ -422,7 +482,7 @@ SCREENS.event = p => {
   h += '</div>';
   return { html: h };
 };
-ACT.openMatch = (el, d) => { const m = DB.Matchs[d.id]; if (!m) return; const sh = $('#sheet'); if (!sh.hidden) { sh.hidden = true; sh.innerHTML = ''; } go(m.statut === 'prevu' ? (isParent() ? 'match' : 'compo') : m.statut === 'en_cours' ? 'live' : 'match', { mid: m.id }); };
+ACT.openMatch = (el, d) => { const m = DB.Matchs[d.id]; if (!m) return; const sh = $('#sheet'); if (!sh.hidden) { sh.hidden = true; sh.innerHTML = ''; } go(m.statut === 'prevu' ? (isParent() ? 'match' : 'compo') : m.statut === 'en_cours' ? (isParent() ? 'livescore' : 'live') : 'match', { mid: m.id }); };
 ACT.addMatch = () => {
   const e = DB.Rencontres[cur().p.eid], ms = matchesOf(e.id), last = ms.slice(-1)[0], o = orgaOf(e);
   /* V3 : sortie de poule → place dans la poule → arbre (Ligue des Champions, Europa, Conférence) */
@@ -828,17 +888,18 @@ function momentumValues(gs, len) {
   });
   return v;
 }
-function drawMomentum(cv, m, compact) {
-  const gs = goalsOf(m.id), cfg = mtCfg(m), live = m.statut === 'en_cours';
+function drawMomentum(cv, m, compact, opts) {
+  opts = opts || {};
+  const gs = opts.goals || goalsOf(m.id), cfg = opts.cfg || mtCfg(m), live = m.statut === 'en_cours';
   const lastMin = gs.reduce((a, g) => Math.max(a, num(g.minute)), 0);
-  const nowMin = live ? curMinute(m) : null;
+  const nowMin = live ? (opts.nowMin != null ? opts.nowMin : curMinute(m)) : null;
   const base = cfg.min ? cfg.min * cfg.n : Math.max(20, lastMin + 2, nowMin || 0);
   const len = Math.max(base, lastMin, nowMin || 0);
   const cssW = Math.max(240, cv.clientWidth || (cv.parentNode && cv.parentNode.clientWidth) || 320);
-  const cssH = compact ? 76 : 112, dpr = Math.min(3, window.devicePixelRatio || 1);
+  const cssH = compact ? 70 : 112, dpr = Math.min(3, window.devicePixelRatio || 1);
   cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr); cv.style.height = cssH + 'px';
   const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, cssW, cssH);
-  const light = getTheme() === 'light', S = curSeason() || {}, cUs = light ? (S.couleur1 || '#2A4B71') : (S.couleur2 || '#E5D52B'), cThem = '#FF5C52';
+  const light = getTheme() === 'light' && !cv.closest('.ls-hero'), S = curSeason() || {}, cUs = light ? (S.couleur1 || '#2A4B71') : (S.couleur2 || '#E5D52B'), cThem = '#FF5C52';
   const L = 8, R = cssW - 8, top = 16, bot = cssH - (compact ? 14 : 26), mid = (top + bot) / 2, X = t => L + (R - L) * t / len, h = (bot - top) / 2 - 2;
   c.fillStyle = light ? 'rgba(42,75,113,.08)' : 'rgba(255,255,255,.06)'; c.fillRect(L, top, R - L, mid - top);
   c.fillStyle = 'rgba(255,92,82,.11)'; c.fillRect(L, mid, R - L, bot - mid);
@@ -870,6 +931,13 @@ function drawMomentum(cv, m, compact) {
 }
 function paintMomentums() {
   $$('canvas.mom-cv').forEach(cv => {
+    if (cv.dataset.demo === '1' && typeof DEMO_LS !== 'undefined' && DEMO_LS) {
+      const m = DEMO_LS.m, c = chronoOf(m), cfg = DEMO_LS.cfg;
+      const before = c.half === 2 ? cfg.min * 60000 : 0;
+      const nowMin = Math.max(1, Math.floor((before + elapsed(m)) / 60000) + 1);
+      try { drawMomentum(cv, m, cv.dataset.compact === '1', { goals: DEMO_LS.goals, cfg, nowMin }); } catch (e) {}
+      return;
+    }
     const m = DB.Matchs[cv.dataset.mid]; if (!m) return;
     try { drawMomentum(cv, m, cv.dataset.compact === '1'); } catch (e) {}
   });
@@ -949,7 +1017,7 @@ SCREENS.live = p => {
     h += '<button type="button" class="ev" data-a="lEdit" data-id="' + g.id + '"><span class="min">' + num(g.minute) + '\'</span><div style="flex:1">' + t + '</div><span class="cd">' + x.sc + '</span></button>';
   });
   h += '<div class="ev" style="cursor:default"><span class="min">0\'</span><span class="mu">Coup d\'envoi</span></div></div>';
-  h += '<div class="row"><button type="button" class="btn2" data-a="go" data-s="compo" data-p=\'{"mid":"' + m.id + '"}\'>Composition</button><button type="button" class="btn2" style="flex:none;width:auto" data-a="editMatch" aria-label="Modifier le match">' + ICON.edit + '</button></div>';
+  h += '<div class="row"><button type="button" class="btn2" data-a="go" data-s="compo" data-p=\'{"mid":"' + m.id + '"}\'>Composition</button>' + (!done ? '<button type="button" class="btn2" data-a="openLiveScore" data-id="' + m.id + '">👁️ Score en direct</button>' : '') + '<button type="button" class="btn2" style="flex:none;width:auto" data-a="editMatch" aria-label="Modifier le match">' + ICON.edit + '</button></div>';
   const lastHalf = cfg.n === 1 || c.half === 2;
   h += done ? '<button type="button" class="btn" data-a="lDone">Enregistrer</button>' : '<button type="button" class="' + (over && lastHalf ? 'btn' : 'btn2 danger') + '" data-a="lFinish">Fin du match</button>';
   h += '</div>';
@@ -1134,7 +1202,207 @@ function backTo(s, p) {
 }
 ACT.lDone = () => back();
 
-/* ---------- détail d'un match (V4 : héro, onglets à icônes, graphique de Momentum, compo FUT, Highlights, La Rédac) ---------- */
+/* ---------- V4.4 : Écran spectateur « SCORE EN DIRECT » (SofaScore × FUT 5V5 + Mode Démo Admin) ---------- */
+function lsAgeTxt() {
+  if (!SYNC.last) return 'en direct';
+  const s = Math.max(0, Math.round((Date.now() - SYNC.last) / 1000));
+  return s < 5 ? 'à jour' : s < 60 ? 'màj il y a ' + s + ' s' : 'màj il y a ' + Math.round(s / 60) + ' min';
+}
+SCREENS.livescore = p => {
+  const demo = !!p.demo && isAdmin();
+  if (demo && typeof DEMO_LS !== 'undefined' && !DEMO_LS) resetDemoMatch();
+  const D = demo ? DEMO_LS : null;
+  const m = demo ? (D && D.m) : DB.Matchs[p.mid];
+  if (!m) return SCREENS.home({});
+  const e = demo ? D.e : (DB.Rencontres[m.rencontre] || {}), S = curSeason() || {};
+  const gs = demo ? D.goals : goalsOf(m.id);
+  const cfg = demo ? D.cfg : mtCfg(m);
+  const c = chronoOf(m), done = m.statut === 'termine', el = elapsed(m);
+  let sp = 0, sc = 0; gs.forEach(g => { if (g.camp === 'eux') sc++; else sp++; });
+  const t = p.t || 'direct', fmt = m.format || e.format || 8;
+  const hasDay = !demo && e.type !== 'amical';
+  const fxOn = typeof liveFxOn === 'function' ? liveFxOn() : true;
+  const wakeOn = !!LS_WAKE;
+  const pop = typeof LS_SCORE_POP !== 'undefined' && LS_SCORE_POP === m.id;
+  if (pop) LS_SCORE_POP = '';
+
+  const topRight = '<div class="row" style="gap:6px;flex:none">' +
+    (!demo ? '<button type="button" class="ib ls-ib" data-a="lsRefresh" aria-label="Actualiser le score">🔄</button>' : '') +
+    '<button type="button" class="ib ls-ib' + (fxOn ? ' on' : '') + '" data-a="lsSound" aria-label="' + (fxOn ? 'Couper les sons' : 'Activer les sons') + '">' + (fxOn ? '🔊' : '🔇') + '</button>' +
+    ('wakeLock' in navigator ? '<button type="button" class="ib ls-ib' + (wakeOn ? ' on' : '') + '" data-a="lsWake" aria-label="Garder l\'écran allumé">💡</button>' : '') +
+    '</div>';
+  const topTitle = demo ? '🧪 Démo · Score en direct' : (done ? '🏁 Score final' : 'Score en direct');
+  const topSub = demo ? 'Simulation locale (0 écriture sur le Sheet)' : (evTitle(e) + ' · <span id="lsAge">' + lsAgeTxt() + '</span>');
+  let h = '<header class="top"><button type="button" class="ib" data-a="back" aria-label="Retour">' + ICON.back + '</button>' +
+    '<div class="grow"><h1>' + (!done && !demo ? '<span class="dot pulse" style="display:inline-block;margin-right:7px;vertical-align:middle"></span>' : '') + esc(topTitle) + '</h1><p class="sub">' + topSub + '</p></div>' + topRight + '</header>';
+  h += '<div class="main">';
+
+  /* Bandeau son iOS / Safari si non déverrouillé */
+  if (fxOn && typeof FX_PRIMED !== 'undefined' && !FX_PRIMED) {
+    h += '<button type="button" class="ls-audio-bar" data-a="lsAudioUnlock">🔊 Toucher ici pour activer les sons du direct (sifflet, buts, foule)</button>';
+  }
+
+  /* Barre Mode Démo (Admin uniquement) */
+  if (demo) {
+    const p1Nom = D.p1 ? pname(D.p1) : 'Joueur';
+    h += '<div class="card ls-demo"><div class="ls-demo-head"><b>🧪 Console Mode Démo</b><div class="row" style="gap:6px">' +
+      '<button type="button" class="chip' + (D.auto ? ' on' : '') + '" style="min-height:32px;font-size:12px" data-a="demoSim" data-k="auto">' + (D.auto ? '⏹ Arrêter' : '▶ Scénario auto') + '</button>' +
+      '<button type="button" class="chip" style="min-height:32px;font-size:12px" data-a="demoSim" data-k="reset">↺ Reset</button></div></div>' +
+      '<div class="ls-demo-grid">' +
+      '<button type="button" data-a="demoSim" data-k="kickoff">🎺 Coup d\'envoi</button>' +
+      '<button type="button" data-a="demoSim" data-k="goal_pass">⭐ But ' + esc(p1Nom) + ' + passe</button>' +
+      '<button type="button" data-a="demoSim" data-k="goal_solo">⚽ But solo</button>' +
+      '<button type="button" data-a="demoSim" data-k="goal_assist_kid">👟 Passe ' + esc(p1Nom) + '</button>' +
+      '<button type="button" data-a="demoSim" data-k="goal_csc">🎯 CSC adverse</button>' +
+      '<button type="button" data-a="demoSim" data-k="goal_opp">🔴 But adverse</button>' +
+      '<button type="button" data-a="demoSim" data-k="var">📺 VAR (annuler)</button>' +
+      '<button type="button" data-a="demoSim" data-k="half">⏸️ Mi-temps</button>' +
+      '<button type="button" data-a="demoSim" data-k="second">▶️ 2e Mi-temps</button>' +
+      '<button type="button" data-a="demoSim" data-k="end">🏁 Sifflet final</button>' +
+      '</div></div>';
+  }
+
+  /* Scoreboard TV */
+  const totalMin = cfg.min ? cfg.min * cfg.n : 30;
+  const beforeMs = c.half === 2 ? (cfg.min ? cfg.min * 60000 : c.h1 || 0) : 0;
+  const progPct = done ? 100 : Math.min(100, Math.round((beforeMs + el) / (totalMin * 60000) * 100));
+  const tabTxt = m.tab && m.tab.nous != null ? ' · TAB ' + m.tab.nous + '–' + m.tab.eux : '';
+  const per = livePeriodTxt(m, cfg, c);
+  h += '<div class="ls-hero"><div class="ls-top"><span>' + esc([m.phase ? phLabel(m.phase) : TYPE_LBL[e.type], 'à ' + fmt].filter(Boolean).join(' · ')) + '</span>' +
+    '<span class="ls-clk-pill">' + (done ? 'SCORE FINAL' + esc(tabTxt) : '<span id="lsClock">' + (c.mt ? 'MI-TEMPS' : fmtClock(el)) + '</span>' + (c.mt ? '' : ' · ' + esc(per))) + '</span></div>';
+  h += '<div class="live-score-row"><div class="side">' + clubBadge(46) + '<span>' + esc(S.abrev || 'NOUS') + '</span></div>' +
+    '<div class="sc' + (pop ? ' ls-pop' : '') + '">' + sp + ' – ' + sc + '</div>' +
+    '<div class="side">' + VS(44) + '<span>' + esc(advAbbr(m.adversaire)) + '</span></div></div>';
+  h += '<div class="ls-prog"><div class="ls-prog-bar"><i id="lsProg" style="width:' + progPct + '%"></i>' + (cfg.n === 2 ? '<span class="ls-prog-mt"></span>' : '') + '</div>' +
+    '<div class="ls-prog-lbl"><span>0\'</span>' + (cfg.n === 2 ? '<span>MT ' + (cfg.min || Math.round(totalMin / 2)) + '\'</span>' : '') + '<span>' + totalMin + '\'</span></div></div>';
+
+  /* Bandeau enfant suivi */
+  const kid = suiviId(), kp = kid ? player(kid) : null;
+  if (kp) {
+    const placed = new Set(Object.values((m.compo && m.compo.places) || {}));
+    const inSquad = new Set((m.compo && m.compo.joueurs) || []);
+    const kb = gs.filter(g => g.camp === 'nous' && g.buteur === kid && !g.special).length;
+    const kpd = gs.filter(g => g.camp === 'nous' && g.passeur === kid).length;
+    const kRole = placed.has(kid) ? 'Sur le terrain' : inSquad.has(kid) ? 'Remplaçant' : '';
+    h += '<div class="ls-kid"><span>⭐ ' + esc(kp.nom) + (kp.numero ? ' (n°' + esc(kp.numero) + ')' : '') + (kRole ? ' · ' + kRole : '') + '</span><span class="sci">' + IC_BALL + ' ' + kb + ' · ' + IC_BOOT + ' ' + kpd + '</span></div>';
+  }
+  h += '</div>';
+
+  /* Si le match vient de se terminer : accès direct Highlights & Compte rendu */
+  if (done && !demo) {
+    h += '<div class="row" style="gap:8px">' +
+      (typeof playMatchHighlights === 'function' ? '<button type="button" class="hl-cta" style="flex:1;font-size:15px" data-a="playMatchHl" data-id="' + m.id + '">🎬 Highlights</button>' : '') +
+      '<button type="button" class="btn" style="flex:1;min-height:48px;font-size:16px" data-a="go" data-s="match" data-p=\'{"mid":"' + m.id + '","t":"recap"}\'>🖼️ Compte rendu</button></div>';
+  }
+
+  /* Onglets façon SofaScore */
+  h += '<div class="seg" role="tablist">' +
+    '<button type="button" class="' + (t === 'direct' ? 'on' : '') + '" data-a="lsTab" data-t="direct">⚡ Direct</button>' +
+    '<button type="button" class="' + (t === 'stats' ? 'on' : '') + '" data-a="lsTab" data-t="stats">📊 Stats</button>' +
+    '<button type="button" class="' + (t === 'compo' ? 'on' : '') + '" data-a="lsTab" data-t="compo">👕 Compo</button>' +
+    (hasDay ? '<button type="button" class="' + (t === 'day' ? 'on' : '') + '" data-a="lsTab" data-t="day">🏆 Journée</button>' : '') +
+    '</div>';
+
+  const feed = typeof buildLiveFeed === 'function' ? buildLiveFeed(m, { goals: gs, cfg, chrono: c, done }) : [];
+
+  if (t === 'direct') {
+    h += '<div class="dmom"><div class="dmom-top"><b>📈 Momentum en direct</b><span>' + esc(S.abrev || 'Nous') + ' haut · ' + esc(advAbbr(m.adversaire)) + ' bas</span></div>' +
+      '<canvas class="mom-cv" ' + (demo ? 'data-demo="1"' : 'data-mid="' + m.id + '"') + ' aria-label="Momentum du match"></canvas></div>';
+    const latest = feed[feed.length - 1];
+    if (latest) {
+      h += '<div class="card ls-flash"><div class="ls-flash-top"><span>🎙️ EN DIRECT DU BORD DU TERRAIN</span><span>' + (latest.min ? latest.min + '\'' : 'Coup d\'envoi') + '</span></div><p>' + esc(latest.text) + '</p></div>';
+    }
+    if (typeof liveFeedHtml === 'function') h += liveFeedHtml(m, { feed, reverse: true, demo, title: 'Fil commenté du direct' });
+  } else if (t === 'stats') {
+    const len = Math.max(totalMin, gs.reduce((a, g) => Math.max(a, num(g.minute)), 0));
+    const mv = momentumValues(gs, len);
+    const nowM = done ? len : Math.min(len, Math.max(1, Math.floor((beforeMs + el) / 60000) + 1));
+    let domUs = 0, domTh = 0;
+    for (let i = 0; i <= nowM; i++) { if (mv[i] > .05) domUs++; else if (mv[i] < -.05) domTh++; }
+    const domT = domUs + domTh || 1, pctUs = Math.round(domUs / domT * 100), pctTh = 100 - pctUs;
+    const htCut = cfg.min || Math.round(totalMin / 2);
+    const h1Us = gs.filter(g => g.camp === 'nous' && num(g.minute) <= htCut).length;
+    const h1Th = gs.filter(g => g.camp === 'eux' && num(g.minute) <= htCut).length;
+    const h2Us = gs.filter(g => g.camp === 'nous' && num(g.minute) > htCut).length;
+    const h2Th = gs.filter(g => g.camp === 'eux' && num(g.minute) > htCut).length;
+    const assisted = gs.filter(g => g.camp === 'nous' && g.passeur).length;
+    const astPct = sp ? Math.round(assisted / sp * 100) : 0;
+    const statBar = (lbl, a, b, pa, suf) => '<div class="ls-stat"><div class="ls-stat-top"><b>' + a + (suf || '') + '</b><span>' + lbl + '</span><b>' + b + (suf || '') + '</b></div>' +
+      '<div class="ls-stat-bar"><i style="width:' + pa + '%;background:var(--c2)"></i><i style="width:' + (100 - pa) + '%;background:var(--loss)"></i></div></div>';
+    h += '<div class="card"><div class="ls-stat-head"><span style="color:var(--c2)">' + esc(S.abrev || 'NOUS') + '</span><span class="mu">STATS DU MATCH</span><span style="color:var(--loss)">' + esc(advAbbr(m.adversaire)) + '</span></div>' +
+      statBar('Dominance Momentum', pctUs, pctTh, pctUs, '%') +
+      statBar('Buts (Total)', sp, sc, (sp + sc) ? Math.round(sp / (sp + sc) * 100) : 50) +
+      (cfg.n === 2 ? statBar('Buts · 1re mi-temps', h1Us, h1Th, (h1Us + h1Th) ? Math.round(h1Us / (h1Us + h1Th) * 100) : 50) + statBar('Buts · 2e mi-temps', h2Us, h2Th, (h2Us + h2Th) ? Math.round(h2Us / (h2Us + h2Th) * 100) : 50) : '') +
+      '<div class="row" style="justify-content:space-between;padding-top:8px;border-top:1px solid var(--line2)"><span class="mu">Jeu collectif (buts sur passe D)</span><b style="color:var(--win)">' + assisted + '/' + sp + ' (' + astPct + '%)</b></div></div>';
+    /* Top contributeurs du match */
+    const cnt = {};
+    gs.forEach(g => {
+      if (g.camp !== 'nous') return;
+      if (g.buteur && player(g.buteur)) { (cnt[g.buteur] = cnt[g.buteur] || { b: 0, pd: 0 }).b++; }
+      if (g.passeur && player(g.passeur)) { (cnt[g.passeur] = cnt[g.passeur] || { b: 0, pd: 0 }).pd++; }
+    });
+    const ks = Object.keys(cnt).sort((a, b) => (cnt[b].b + cnt[b].pd) - (cnt[a].b + cnt[a].pd) || cnt[b].b - cnt[a].b);
+    h += '<div class="card" style="gap:6px"><p class="lbl">Contributeurs du match</p>' +
+      (ks.length ? '<div class="tbl"><div class="tr th"><span style="flex:1">Joueur</span><span class="c">' + IC_BALL + '</span><span class="c">' + IC_BOOT + '</span><span class="c">' + IC_GA + '</span></div>' +
+        ks.map(id => '<div class="tr"' + (id === kid ? ' style="background:var(--s2);border-radius:10px;margin:0 -8px;padding:0 8px"' : '') + '><span style="flex:1;font-weight:' + (id === kid ? 800 : 600) + (id === kid ? ';color:var(--c2)' : '') + '">' + esc(pname(id)) + '</span><span class="c">' + cnt[id].b + '</span><span class="c">' + cnt[id].pd + '</span><span class="c s-gold" style="color:var(--c2)">' + (cnt[id].b + cnt[id].pd) + '</span></div>').join('') + '</div>'
+        : '<p class="mu">Aucun buteur pour l\'instant.</p>') + '</div>';
+  } else if (t === 'compo') {
+    h += compoModeSeg();
+    h += pitchHtml(m, false);
+    const cp = m.compo || {}, placed = new Set(Object.values(cp.places || {}));
+    const bench = (cp.joueurs || []).filter(x => !placed.has(x) && player(x));
+    h += '<div class="card"><p class="lbl">Remplaçants</p><p class="mu">' + (bench.length ? esc(bench.map(pname).join(', ')) : 'Aucun remplaçant.') + '</p></div>';
+  } else if (t === 'day' && hasDay) {
+    const ms = matchesOf(e.id), fin = ms.filter(isDone);
+    const o = { mj: fin.length, v: 0, n: 0, d: 0, bp: 0, bc: 0 };
+    fin.forEach(x => { const sx = score(x); o[result(x).toLowerCase()]++; o.bp += sx.p; o.bc += sx.c; });
+    h += summaryBoard(o);
+    h += '<div class="card" style="gap:6px"><p class="lbl">Matchs · ' + esc(evTitle(e)) + '</p>';
+    ms.forEach((x, idx) => {
+      const sx = score(x), isCur = x.id === m.id;
+      h += '<button type="button" class="it' + (isCur ? ' live' : '') + '" data-a="openMatch" data-id="' + x.id + '" style="padding:10px 12px"><span class="bi" style="background:var(--s2);width:30px;height:30px;font-family:var(--cd);font-weight:800">' + (idx + 1) + '</span><div class="grow"><div class="t1">vs ' + esc(x.adversaire) + '</div><p class="mu">' + esc(isCur ? 'En direct maintenant' : isDone(x) ? (x.phase ? phLabel(x.phase) : 'Terminé') : 'À jouer') + '</p></div><span class="cd ' + (isDone(x) ? RCLS[result(x)] : '') + '" style="font-size:20px">' + sx.p + '–' + sx.c + '</span></button>';
+    });
+    h += '</div>';
+  }
+
+  h += '</div>';
+  return { html: h, after: () => {
+    let ticks = 0;
+    LIVE_T = setInterval(() => {
+      ticks++;
+      const mm = demo ? (DEMO_LS && DEMO_LS.m) : DB.Matchs[p.mid];
+      if (!mm) return;
+      const cc = chronoOf(mm), el2 = elapsed(mm);
+      const ck = $('#lsClock');
+      if (ck && mm.statut === 'en_cours') ck.textContent = cc.mt ? 'MI-TEMPS' : fmtClock(el2);
+      const ag = $('#lsAge');
+      if (ag && !demo) ag.textContent = lsAgeTxt();
+      const pr = $('#lsProg');
+      if (pr && mm.statut === 'en_cours') {
+        const bm = cc.half === 2 ? (cfg.min ? cfg.min * 60000 : cc.h1 || 0) : 0;
+        pr.style.width = Math.min(100, Math.round((bm + el2) / (totalMin * 60000) * 100)) + '%';
+      }
+      if (ticks % 15 === 0) paintMomentums();
+    }, 1000);
+  } };
+};
+ACT.lsTab = (el, d) => { cur().p.t = d.t; render(); };
+ACT.lsRefresh = () => { if (!API_URL || !CODE) return; PULL_AT = Date.now(); flush(); toast('Actualisation du direct…'); };
+ACT.lsSound = () => {
+  if (typeof setLiveFx !== 'function') return;
+  const next = !liveFxOn(); setLiveFx(next);
+  if (next && typeof fxCtx === 'function') fxCtx();
+  toast(next ? 'Sons et animations activés' : 'Sons et animations coupés');
+  render();
+};
+ACT.lsAudioUnlock = () => { if (typeof fxCtx === 'function') fxCtx(); render(); toast('Sons du direct prêts 🔊'); };
+ACT.lsWake = async () => {
+  const ok = await toggleWakeLock(!LS_WAKE);
+  toast(ok ? 'Écran maintenu allumé' : 'Veille normale rétablie');
+  render();
+};
+
+/* ---------- détail d'un match (V4 : héro, onglets à icônes, graphique de Momentum, compo FUT, Highlights, La Rédac, Fil commenté) ---------- */
 SCREENS.match = p => {
   const m = DB.Matchs[p.mid]; if (!m) return SCREENS.home({});
   const e = DB.Rencontres[m.rencontre] || {}, S = curSeason() || {}, gs = goalsOf(m.id), s = score(m);
@@ -1155,15 +1423,11 @@ SCREENS.match = p => {
     if (gs.length) {
       h += '<div class="dmom"><div class="dmom-top"><b>📈 Momentum</b><span>' + esc(S.abrev || 'Nous') + ' en haut · ' + esc(advAbbr(m.adversaire)) + ' en bas</span></div><canvas class="mom-cv" data-mid="' + m.id + '" aria-label="Momentum du match"></canvas></div>';
     }
-    h += '<div class="tl"><div class="tle"><span class="mid">Coup d\'envoi</span></div>';
-    let a = 0, b = 0;
-    gs.forEach(g => {
-      g.camp === 'eux' ? b++ : a++;
-      const sc = '<div class="cd" style="font-size:18px">' + a + '-' + b + '</div>';
-      if (g.camp === 'nous') h += '<div class="tle"><div class="l"><div class="who"' + (g.buteur === suiviId() ? ' style="color:var(--c2)"' : '') + '>' + IC_BALL + ' ' + esc(goalWho(g)) + '</div><p class="mu">' + (g.passeur ? IC_BOOT + ' ' + esc(pname(g.passeur)) : g.special ? '' : 'sans passe') + '</p></div><span class="mn us">' + num(g.minute) + '\'</span><div class="r">' + sc + '</div></div>';
-      else h += '<div class="tle"><div class="l">' + sc + '</div><span class="mn">' + num(g.minute) + '\'</span><div class="r"><div class="who" style="color:var(--tx2)">' + IC_BALL + ' But ' + esc(advAbbr(m.adversaire)) + '</div></div></div>';
-    });
-    h += '<div class="tle"><span class="mid">' + (done ? 'Fin du match · ' + s.p + '-' + s.c : m.statut === 'prevu' ? 'Match à jouer' : 'Match en cours') + '</span></div></div>';
+    if (typeof liveFeedHtml === 'function' && m.statut !== 'prevu') {
+      h += liveFeedHtml(m, { reverse: false, title: 'Fil commenté du direct' });
+    } else {
+      h += '<div class="tl"><div class="tle"><span class="mid">Match à jouer</span></div></div>';
+    }
     if (done && typeof redacSectionHtml === 'function') h += redacSectionHtml(e, m);
   } else if (t === 'compo') {
     h += compoModeSeg();
@@ -1174,6 +1438,7 @@ SCREENS.match = p => {
     h += '<button type="button" class="btn2" data-a="shareCompo" data-id="' + m.id + '">' + ICON.share + 'Partager la compo en image</button>';
   } else if (t === 'recap' && done) {
     h += recapPreview(e.id, e.type === 'amical' ? '' : m.id);
+    if (typeof liveFeedHtml === 'function') h += liveFeedHtml(m, { reverse: false, title: 'Fil commenté du direct' });
   }
   h += '<button type="button" class="btn2" data-a="editMatch">' + ICON.edit + 'Modifier le match (adversaire, ' + (e.type === 'tournoi' ? 'phase, ' : '') + 'format' + (e.type === 'amical' ? ', date' : '') + ')</button>';
   h += '<div class="row"><button type="button" class="btn2" data-a="go" data-s="live" data-p=\'{"mid":"' + m.id + '"}\'>' + ICON.edit + 'Corriger les buts</button><button type="button" class="btn2 danger" data-a="delMatch" style="flex:none;width:auto">' + ICON.trash + '</button></div>';
