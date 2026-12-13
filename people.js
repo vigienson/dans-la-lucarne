@@ -2,18 +2,56 @@
 'use strict';
 
 /* ---------- effectif ---------- */
-SCREENS.squad = () => {
-  const S = curSeason(), pid = suiviId(), R = roster().filter(p => p.id !== pid);
-  let h = topBar('Effectif', R.length + 1 + ' joueurs · ' + [S.categorie, S.libelle].filter(Boolean).join(' · '), { right: '<button type="button" class="ib" style="background:var(--c2);color:var(--on2)" data-a="addPlayer" aria-label="Ajouter un joueur">' + ICON.plus + '</button>' });
-  h += '<div class="main">';
-  if (player(pid)) h += '<p class="lbl">' + (isParent() ? 'Mon fils' : 'Joueur suivi') + '</p><button type="button" class="hero-card" data-a="go" data-s="fiche" data-p=\'{"pid":"' + pid + '"}\'>' + cardCv(pid, .56, true) + '</button>';
-  h += '<div class="lbl-row"><p class="lbl">Coéquipiers</p><button type="button" class="chip" data-a="addPlayer">' + ICON.plus + 'Ajouter</button></div>';
-  if (!R.length) h += '<div class="empty">Ajoute les coéquipiers pour les choisir dans les compositions.</div>';
-  else h += '<div class="cards-grid">' + R.map(p => '<button type="button" data-a="go" data-s="fiche" data-p=\'{"pid":"' + p.id + '"}\'>' + cardCv(p.id, .29) + '</button>').join('') + '</div>';
+const SQ = { view: 'cards', poste: 'all', q: '' };
+function squadList(all) {
+  const q = SQ.q.trim().toLowerCase();
+  return all.filter(p => (SQ.poste === 'all' || p.poste === SQ.poste) && (!q || String(p.nom || '').toLowerCase().includes(q) || String(p.numero || '').includes(q)));
+}
+function squadBodyHtml() {
+  const pid = suiviId(), all = roster(), filtered = squadList(all);
+  const filtering = SQ.poste !== 'all' || SQ.q.trim().length > 0;
+  if (SQ.view === 'table') {
+    const ids = new Set(filtered.map(p => p.id));
+    return playersTable(PAL, { ids, sid: curSeason().id, noSeasonBar: true, noTitle: true });
+  }
+  let h = '';
+  if (!filtering) {
+    const R = all.filter(p => p.id !== pid);
+    if (player(pid)) h += '<p class="lbl">' + (isParent() ? 'Mon fils' : 'Joueur suivi') + '</p><button type="button" class="hero-card" data-a="go" data-s="fiche" data-p=\'{"pid":"' + pid + '"}\'>' + cardCv(pid, .56, true) + '</button>';
+    h += '<div class="lbl-row"><p class="lbl">Coéquipiers (' + R.length + ')</p><button type="button" class="chip" data-a="addPlayer">' + ICON.plus + 'Ajouter</button></div>';
+    if (!R.length) h += '<div class="empty">Ajoute les coéquipiers pour les choisir dans les compositions.</div>';
+    else h += '<div class="cards-grid">' + R.map(p => '<button type="button" data-a="go" data-s="fiche" data-p=\'{"pid":"' + p.id + '"}\'>' + cardCv(p.id, .29) + '</button>').join('') + '</div>';
+  } else {
+    h += '<div class="lbl-row"><p class="lbl">' + plural(filtered.length, 'joueur trouvé', 'joueurs trouvés') + '</p></div>';
+    if (!filtered.length) h += '<div class="empty">Aucun joueur ne correspond à ce filtre.</div>';
+    else h += '<div class="cards-grid">' + filtered.map(p => '<button type="button" data-a="go" data-s="fiche" data-p=\'{"pid":"' + p.id + '"}\'>' + cardCv(p.id, .29) + '</button>').join('') + '</div>';
+  }
   h += '<p class="mu" style="text-align:center">Toucher une carte pour voir la fiche du joueur.</p>';
+  return h;
+}
+SCREENS.squad = () => {
+  const S = curSeason(), all = roster();
+  let h = topBar('Effectif', all.length + ' joueurs · ' + [S.categorie, S.libelle].filter(Boolean).join(' · '), { right: '<button type="button" class="ib" style="background:var(--c2);color:var(--on2)" data-a="addPlayer" aria-label="Ajouter un joueur">' + ICON.plus + '</button>' });
+  h += '<div class="main">';
+  h += '<div class="seg" role="tablist"><button type="button" class="' + (SQ.view === 'cards' ? 'on' : '') + '" data-a="sqView" data-k="cards">Cartes</button><button type="button" class="' + (SQ.view === 'table' ? 'on' : '') + '" data-a="sqView" data-k="table">Tableau</button></div>';
+  h += '<div class="scroll-x">' + [['all', 'Tous'], ['GB', 'Gardiens'], ['DEF', 'Défenseurs'], ['MIL', 'Milieux'], ['ATT', 'Attaquants']].map(([k, l]) => '<button type="button" class="chip' + (SQ.poste === k ? ' on' : '') + '" data-a="sqPoste" data-k="' + k + '">' + l + '</button>').join('') + '</div>';
+  if (all.length >= 6) h += '<input id="sqSearch" class="inp" type="search" value="' + esc(SQ.q) + '" placeholder="Rechercher un joueur ou un numéro…" autocomplete="off">';
+  h += '<div id="sqBody" style="display:flex;flex-direction:column;gap:14px">' + squadBodyHtml() + '</div>';
   h += '</div>';
-  return { html: h, tab: 'squad' };
+  return {
+    html: h, tab: 'squad',
+    after: () => {
+      const inp = $('#sqSearch');
+      if (inp) inp.oninput = () => {
+        SQ.q = inp.value;
+        const box = $('#sqBody');
+        if (box) { box.innerHTML = squadBodyHtml(); paintCards(); }
+      };
+    }
+  };
 };
+ACT.sqView = (el, d) => { SQ.view = d.k; render(); };
+ACT.sqPoste = (el, d) => { SQ.poste = d.k; render(); };
 function playerForm(p) {
   p = p || {};
   return '<div class="field"><label for="pfN">Prénom ou nom</label><input id="pfN" class="inp" value="' + esc(p.nom) + '" autocomplete="off"></div>' +
@@ -52,18 +90,22 @@ ACT.setSuivi = async () => {
   if (!(S.effectif || []).includes(p.id)) ops.push(put('Saisons', { id: S.id, effectif: (S.effectif || []).concat(p.id) }));
   commit(ops); render(); toast(p.nom + ' est maintenant le joueur suivi');
 };
-/* ---------- fiche joueur (V2 : pour tous les joueurs ; tuiles, anneaux, exploits, tableaux à icônes) ---------- */
+/* ---------- fiche joueur (V4 : 4 habillages de carte, forme récente, duo complice, médaillons, partage PNG) ---------- */
 SCREENS.fiche = p => {
   const pl = player(p.pid); if (!pl) return SCREENS.squad({});
   const S = curSeason(), t = p.t || 'res', sid = p.sid || S.id, adm = isAdmin(), kids = isParent() ? myKids() : [];
   const mine = kids.includes(pl.id);
-  let h = topBar(pl.nom + (pl.numero ? ' · n°' + pl.numero : ''), posteLbl(pl.poste) + (mine ? ' · mon fils' : ''), { back: true, right: adm ? '<button type="button" class="ib" data-a="editPlayer" aria-label="Modifier la carte">' + ICON.edit + '</button>' : '' });
+  const rightBtns = '<div style="display:flex;gap:6px"><button type="button" class="ib" data-a="shareFiche" aria-label="Partager la fiche">' + ICON.share + '</button>' +
+    (adm ? '<button type="button" class="ib" data-a="editPlayer" aria-label="Modifier la carte">' + ICON.edit + '</button>' : '') + '</div>';
+  let h = topBar(pl.nom + (pl.numero ? ' · n°' + pl.numero : ''), posteLbl(pl.poste) + (mine ? ' · mon fils' : ''), { back: true, right: rightBtns });
   h += '<div class="main">';
   h += '<div style="align-self:center">' + cardCv(pl.id, .6, true) + '</div>';
   if (adm) {
     h += '<div class="row"><button type="button" class="btn2" data-a="photoNew">' + ICON.cam + (pl.photo ? 'Changer la photo' : 'Ajouter une photo') + '</button>' + (pl.photo ? '<button type="button" class="btn2" data-a="photoEdit" style="flex:none;width:auto">Recadrer</button>' : '') + '</div>';
-    const fond = pl.carte === 'forme' || pl.carte === 'or' ? pl.carte : (pl.id === reg('suivi') ? 'forme' : 'or');
-    h += '<div class="lbl-row"><p class="lbl">Fond de la carte</p></div><div class="seg"><button type="button" class="' + (fond === 'forme' ? 'on' : '') + '" data-a="setCarte" data-k="forme">En forme</button><button type="button" class="' + (fond === 'or' ? 'on' : '') + '" data-a="setCarte" data-k="or">Or</button></div>';
+    const fond = ['or', 'forme', 'hof', 'marbre'].includes(pl.carte) ? pl.carte : (pl.id === reg('suivi') ? 'forme' : 'or');
+    const fonds = [['or', 'Or'], ['forme', 'En forme'], ['hof', 'Bleu Roi'], ['marbre', 'Marbre']];
+    h += '<div class="lbl-row"><p class="lbl">Habillage de la carte</p></div><div class="fonds4">' +
+      fonds.map(([k, l]) => '<button type="button" class="fond-btn' + (fond === k ? ' on' : '') + '" data-a="setCarte" data-k="' + k + '"><i class="' + k + '"></i><span>' + l + '</span></button>').join('') + '</div>';
     if (pl.id !== reg('suivi')) h += '<button type="button" class="btn2" data-a="setSuivi">' + ICON.star.replace('<svg ', '<svg style="width:18px;height:18px;color:var(--c2)" ') + 'Choisir comme joueur suivi</button>';
   } else if (mine) {
     const wait = rows('Propositions').some(x => x.joueur === pl.id && x.statut === 'attente');
@@ -102,23 +144,57 @@ function playedMatches(pid, sid) {
   evs.forEach(e => matchesOf(e.id).filter(isDone).sort((a, b) => num(a.ordre) - num(b.ordre)).forEach(m => { if (inMatch(m, pid)) out.push({ e, m, x: playerLine(m, pid) }); }));
   return out;
 }
-/* exploits calculés tout seuls ; chacun garde la liste des matchs (ou du tournoi) concernés */
-function exploits(pid, sid) {
-  const pm = playedMatches(pid, sid), out = [];
-  const wins = []; new Set(pm.filter(r => r.e.type === 'tournoi').map(r => r.e)).forEach(e => { if (e.statut === 'termine' && eventResult(e).win) wins.push(e); });
-  if (wins.length) out.push({ ic: 'cup', t: plural(wins.length, 'coupe gagnée', 'coupes gagnées'), s: wins.map(e => { const tr = myTree(e); return e.titre + (tr && (tr.multi || tr.i > 0) ? ' (' + tr.nom + ')' : ''); }).join(', '), ev: wins });
-  const best = Math.max(0, ...pm.map(r => r.x.b + r.x.pd));
-  if (best > 0) {
-    const bm = pm.filter(r => r.x.b + r.x.pd === best), x = bm[0].x;
-    const lbl = x.b >= 4 ? 'Quadruplé' : x.b === 3 ? 'Triplé' : x.b === 2 && !x.pd ? 'Doublé' : [x.b ? plural(x.b, 'but', 'buts') : '', x.pd ? plural(x.pd, 'passe D', 'passes D') : ''].filter(Boolean).join(' + ');
-    out.push({ ic: 'starO', t: 'Meilleur match', s: lbl + (bm.length === 1 ? ' vs ' + (bm[0].m.adversaire || '?') : ' · ' + bm.length + ' fois'), ms: bm });
+/* V4 : médaillons d'exploits 100 % positifs et basés sur les vraies données */
+function medalsOf(pid, sid) {
+  const pm = playedMatches(pid, sid), st = stats(sid, pid), pl = player(pid) || {};
+  const unlocked = [], locked = [];
+  const add = (m, ok, tip) => { if (ok) unlocked.push(m); else if (tip) locked.push(Object.assign({}, m, { tip })); };
+
+  const wins = [];
+  new Set(pm.filter(r => r.e.type === 'tournoi').map(r => r.e)).forEach(e => { if (e.statut === 'termine' && eventResult(e).win) wins.push(e); });
+  add({ em: '🏆', t: wins.length > 1 ? 'Coupes gagnées' : 'Coupe gagnée', s: wins.map(e => e.titre).join(', '), tier: 'leg', badge: wins.length > 1 ? '×' + wins.length : '', ev: wins }, wins.length > 0, 'Remporter un tournoi avec l\'équipe');
+
+  if (pid === suiviId()) {
+    const boots = [];
+    new Set(pm.filter(r => r.e.type === 'tournoi').map(r => r.e)).forEach(e => { if (String(e.distinctions || '').includes('buteur')) boots.push(e); });
+    if (boots.length) unlocked.push({ em: '🥇', t: 'Soulier d\'or', s: boots.map(e => e.titre).join(', '), tier: 'leg', badge: boots.length > 1 ? '×' + boots.length : '', ev: boots });
   }
+
+  const quads = pm.filter(r => r.x.b >= 4);
+  const trips = pm.filter(r => r.x.b >= 3);
+  const doubs = pm.filter(r => r.x.b >= 2);
+  if (quads.length) unlocked.push({ em: '👑', t: 'Quadruplé', s: quads.length === 1 ? 'vs ' + (quads[0].m.adversaire || '?') : quads.length + ' matchs à 4+ buts', tier: 'leg', badge: quads.length > 1 ? '×' + quads.length : '', ms: quads });
+  if (trips.length) unlocked.push({ em: '⚡', t: 'Triplé', s: trips.length === 1 ? 'vs ' + (trips[0].m.adversaire || '?') : trips.length + ' matchs à 3+ buts', tier: 'leg', badge: trips.length > 1 ? '×' + trips.length : '', ms: trips });
+  add({ em: '🔥', t: 'Doublé', s: doubs.length === 1 ? 'vs ' + (doubs[0].m.adversaire || '?') : doubs.length + ' matchs à 2+ buts', tier: 'gold', badge: doubs.length > 1 ? '×' + doubs.length : '', ms: doubs }, doubs.length > 0, 'Marquer au moins 2 buts dans un même match');
+
+  const dblP = pm.filter(r => r.x.pd >= 2);
+  if (dblP.length) unlocked.push({ em: '👟', t: 'Double passeur', s: dblP.length === 1 ? 'vs ' + (dblP[0].m.adversaire || '?') : dblP.length + ' matchs à 2+ passes D', tier: 'gold', badge: dblP.length > 1 ? '×' + dblP.length : '', ms: dblP });
+
+  const comp = pm.filter(r => r.x.b >= 1 && r.x.pd >= 1);
+  add({ em: '🌟', t: 'Match complet', s: comp.length === 1 ? 'vs ' + (comp[0].m.adversaire || '?') : comp.length + ' fois buteur & passeur', tier: 'gold', badge: comp.length > 1 ? '×' + comp.length : '', ms: comp }, comp.length > 0, 'Réussir au moins 1 but et 1 passe décisive dans un même match');
+
   let run = [], top = [];
   pm.forEach(r => { if (r.x.b > 0) { run.push(r); if (run.length > top.length) top = run.slice(); } else run = []; });
-  if (top.length >= 2) out.push({ ic: 'flame', t: top.length + ' matchs de suite', s: 'avec au moins 1 but', ms: top });
-  const first = pm.find(r => r.x.b > 0);
-  if (first) out.push({ ic: 'cal', t: sid === '*' ? '1er but' : '1er but de la saison', s: fdate(first.e.date) + ' vs ' + (first.m.adversaire || '?'), ms: [first] });
-  return out;
+  if (top.length >= 2) unlocked.push({ em: '📈', t: 'Série de buts', s: top.length + ' matchs de suite avec 1+ but', tier: top.length >= 3 ? 'leg' : 'gold', badge: top.length + '×', ms: top });
+
+  const cs = pm.filter(r => isGkMatch(r.m, pid) && score(r.m).c === 0);
+  if (cs.length || pl.poste === 'GB') add({ em: '🧤', t: 'Clean sheet', s: cs.length === 1 ? '0 but encaissé vs ' + (cs[0].m.adversaire || '?') : cs.length + ' matchs sans but encaissé', tier: 'gold', badge: cs.length > 1 ? '×' + cs.length : '', ms: cs }, cs.length > 0, 'Terminer un match au poste de gardien sans encaisser de but');
+
+  const firstB = pm.find(r => r.x.b > 0);
+  add({ em: '⚽', t: sid === '*' ? '1er but' : '1er but saison', s: firstB ? fdate(firstB.e.date) + ' vs ' + (firstB.m.adversaire || '?') : '', tier: 'up', ms: firstB ? [firstB] : [] }, !!firstB, 'Marquer son premier but');
+
+  const firstP = pm.find(r => r.x.pd > 0);
+  add({ em: '🎯', t: '1er caviar', s: firstP ? fdate(firstP.e.date) + ' vs ' + (firstP.m.adversaire || '?') : '', tier: 'up', ms: firstP ? [firstP] : [] }, !!firstP, 'Délivrer sa première passe décisive');
+
+  const palM = st.mj >= 50 ? [50, 'leg'] : st.mj >= 25 ? [25, 'gold'] : st.mj >= 10 ? [10, 'up'] : null;
+  if (palM) unlocked.push({ em: '🏟️', t: 'Fidèle au poste', s: st.mj + ' matchs disputés', tier: palM[1], badge: palM[0] + '+', ms: pm.slice(-10) });
+  else locked.push({ em: '🏟️', t: 'Fidèle au poste', s: st.mj + ' / 10 MJ', tip: 'Disputer 10 matchs (' + st.mj + '/10)' });
+
+  const palB = st.b >= 50 ? [50, 'leg'] : st.b >= 25 ? [25, 'gold'] : st.b >= 10 ? [10, 'up'] : null;
+  if (palB) unlocked.push({ em: '💎', t: 'Serial buteur', s: st.b + ' buts marqués', tier: palB[1], badge: palB[0] + '+', ms: pm.filter(r => r.x.b > 0).slice(-10) });
+  else if (st.b > 0) locked.push({ em: '💎', t: 'Serial buteur', s: st.b + ' / 10 buts', tip: 'Atteindre le cap des 10 buts (' + st.b + '/10)' });
+
+  return { unlocked, locked: locked.slice(0, 3) };
 }
 let EXPL = [];
 ACT.exploit = (el, d) => {
@@ -126,15 +202,16 @@ ACT.exploit = (el, d) => {
   if (x.ev && x.ev.length === 1) return ACT.openEvent(null, { id: x.ev[0].id });
   if (x.ms && x.ms.length === 1) return ACT.openMatch(null, { id: x.ms[0].m.id });
   const items = x.ev ? x.ev.map(e => '<button type="button" class="it" data-a="openEvent" data-id="' + e.id + '">' + typeIcon(e.type) + '<div class="grow"><div class="t1">' + esc(evTitle(e)) + '</div><p class="mu">' + esc(fdate(e.date)) + '</p></div></button>')
-    : x.ms.map(r => { const sc = score(r.m); return '<button type="button" class="it" data-a="openMatch" data-id="' + r.m.id + '">' + typeIcon(r.e.type) + '<div class="grow"><div class="t1">vs ' + esc(r.m.adversaire || '?') + '</div><p class="mu">' + esc(fdate(r.e.date) + (r.e.type !== 'amical' ? ' · ' + evTitle(r.e) : '')) + '</p></div><span class="sci">' + icBP(r.x.b, r.x.pd) + '</span><span class="cd ' + RCLS[result(r.m)] + '" style="font-size:20px;margin-left:8px">' + sc.p + '-' + sc.c + '</span></button>'; });
-  openSheet('<h2>' + esc(x.t) + '</h2><p class="mu">' + esc(x.s) + '</p><div style="display:flex;flex-direction:column;gap:8px">' + items.join('') + '</div><button type="button" class="btn2" data-a="sheetClose">Fermer</button>');
+    : (x.ms || []).map(r => { const sc = score(r.m); return '<button type="button" class="it" data-a="openMatch" data-id="' + r.m.id + '">' + typeIcon(r.e.type) + '<div class="grow"><div class="t1">vs ' + esc(r.m.adversaire || '?') + '</div><p class="mu">' + esc(fdate(r.e.date) + (r.e.type !== 'amical' ? ' · ' + evTitle(r.e) : '')) + '</p></div><span class="sci">' + icBP(r.x.b, r.x.pd) + '</span><span class="cd ' + RCLS[result(r.m)] + '" style="font-size:20px;margin-left:8px">' + sc.p + '-' + sc.c + '</span></button>'; });
+  openSheet('<h2>' + (x.em ? x.em + ' ' : '') + esc(x.t) + '</h2><p class="mu">' + esc(x.s) + '</p><div style="display:flex;flex-direction:column;gap:8px">' + items.join('') + '</div><button type="button" class="btn2" data-a="sheetClose">Fermer</button>');
 };
+ACT.medOpen = (el, d) => { if (d.tip) toast('🔒 ' + d.tip); };
 function ring(pct, col, icon, val, lbl) {
   const p = Math.max(0, Math.min(100, Math.round(pct)));
   return '<div class="ring-w"><div class="ring" style="background:conic-gradient(' + col + ' 0 ' + p + '%, var(--s2) ' + p + '% 100%)"><div><span class="ri">' + icon + '</span><b>' + val + '</b></div></div><span>' + lbl + '</span></div>';
 }
 function resumeStats(pid, sid) {
-  const st = stats(sid, pid), team = stats(sid), fr = n => String(n).replace('.', ',');
+  const st = stats(sid, pid), team = stats(sid), pm = playedMatches(pid, sid), fr = n => String(n).replace('.', ',');
   let h = '<div class="tiles t3 icotiles">' +
     '<div class="tile"><span class="ti" style="background:#22304A">' + SI.pitch + '</span><b>' + st.mj + '</b><span>' + (st.mj > 1 ? 'matchs' : 'match') + '</span></div>' +
     '<div class="tile"><span class="ti big">' + IC_BALL + '</span><b style="color:var(--c2)">' + st.b + '</b><span>' + (st.b > 1 ? 'buts' : 'but') + '</span></div>' +
@@ -142,14 +219,71 @@ function resumeStats(pid, sid) {
     '<div class="tile"><span class="ti" style="background:#173326">' + SI.star + '</span><b style="color:var(--win)">' + st.v + '</b><span>' + (st.v > 1 ? 'victoires' : 'victoire') + '</span></div>' +
     '<div class="tile"><span class="ti" style="background:#3A2A12">' + SI.target + '</span><b>' + (st.mj ? fr((st.b / st.mj).toFixed(1)) : '0') + '</b><span>but / match</span></div>' +
     '<div class="tile"><span class="ti" style="background:#3A1A1A">' + SI.flame + '</span><b>' + (st.b + st.pd) + '</b><span>buts + passes</span></div></div>';
+  const withPlaces = pm.filter(r => r.m.compo && r.m.compo.places && Object.keys(r.m.compo.places).length);
+  if (withPlaces.length) {
+    const tits = withPlaces.filter(r => isStarter(r.m, pid)).length, banc = withPlaces.length - tits;
+    h += '<p class="mu" style="text-align:center;margin:-4px 0">Titulaire <b style="color:var(--tx)">' + tits + '</b> fois · Remplaçant <b style="color:var(--tx)">' + banc + '</b> fois</p>';
+  }
   h += '<div class="rings">' +
     ring(st.mj ? st.v / st.mj * 100 : 0, 'var(--win)', SI.star, (st.mj ? Math.round(st.v / st.mj * 100) : 0) + '%', 'victoires<br>quand il joue') +
     ring(st.bp ? st.b / st.bp * 100 : 0, 'var(--c2)', IC_BALL, (st.bp ? Math.round(st.b / st.bp * 100) : 0) + '%', 'des buts<br>de l\'équipe') +
     ring(team.mj ? st.mj / team.mj * 100 : 0, '#6FB3FF', SI.pitch, st.mj + '/' + team.mj, 'matchs joués<br>' + (sid === '*' ? 'en carrière' : 'sur la saison')) + '</div>';
-  EXPL = exploits(pid, sid);
-  if (EXPL.length) h += '<p class="lbl">Ses exploits</p><div class="expl">' + EXPL.map((x, i) => '<button type="button" data-a="exploit" data-i="' + i + '"><span class="ei">' + SI[x.ic] + '</span><b>' + esc(x.t) + '</b><span>' + esc(x.s) + '</span></button>').join('') + '</div>';
+  /* V4 : forme récente (5 derniers matchs) */
+  const last5 = pm.slice(-5);
+  if (last5.length) {
+    const lb = last5.reduce((a, r) => a + r.x.b, 0), lpd = last5.reduce((a, r) => a + r.x.pd, 0);
+    h += '<div class="card"><div class="lbl-row"><p class="lbl">Forme récente</p><span class="mu">' + plural(lb, 'but', 'buts') + ' · ' + plural(lpd, 'passe D', 'passes D') + '</span></div>' +
+      '<div class="form-pills">' + last5.map(r => {
+        const res = result(r.m), sc = score(r.m);
+        return '<button type="button" class="fpill ' + res + '" data-a="openMatch" data-id="' + r.m.id + '" title="vs ' + esc(r.m.adversaire || '?') + '"><span>' + res + '</span><span style="opacity:.85">' + sc.p + '-' + sc.c + '</span>' + (r.x.b ? '<span>⚽' + (r.x.b > 1 ? r.x.b : '') + '</span>' : '') + (r.x.pd ? '<span>👟' + (r.x.pd > 1 ? r.x.pd : '') + '</span>' : '') + '</button>';
+      }).join('') + '</div></div>';
+  }
+  /* V4 : meilleur complice (duo décisif ≥ 2 combinaisons) */
+  const duo = playerComplice(pid, sid);
+  if (duo) {
+    h += '<button type="button" class="it" data-a="go" data-s="fiche" data-p=\'{"pid":"' + duo.id + '"}\'><span class="icb" style="background:rgba(var(--c2-rgb),.18);color:var(--c2);font-size:20px">🤝</span><div class="grow"><div class="lbl" style="margin-bottom:2px">Meilleur complice</div><div class="t1">' + esc(pname(duo.id)) + ' · ' + plural(duo.total, 'but ensemble', 'buts ensemble') + '</div><p class="mu">' + (duo.received ? duo.received + ' passe' + (duo.received > 1 ? 's' : '') + ' reçue' + (duo.received > 1 ? 's' : '') : '') + (duo.received && duo.given ? ' · ' : '') + (duo.given ? duo.given + ' passe' + (duo.given > 1 ? 's' : '') + ' donnée' + (duo.given > 1 ? 's' : '') : '') + '</p></div>' + ICON.chev + '</button>';
+  }
+  /* V4 : médaillons d'exploits */
+  const M = medalsOf(pid, sid);
+  EXPL = M.unlocked;
+  if (M.unlocked.length || M.locked.length) {
+    h += '<div class="lbl-row"><p class="lbl">Ses exploits</p><span class="mu">' + M.unlocked.length + ' débloqué' + (M.unlocked.length > 1 ? 's' : '') + '</span></div><div class="med-grid">';
+    M.unlocked.forEach((m, i) => {
+      h += '<button type="button" class="med-btn" data-a="exploit" data-i="' + i + '"><span class="rd-med ' + m.tier + '"><span class="em">' + m.em + '</span>' + (m.badge ? '<span class="x">' + esc(m.badge) + '</span>' : '') + '</span><b>' + esc(m.t) + '</b><small>' + esc(m.s) + '</small></button>';
+    });
+    M.locked.forEach(m => {
+      h += '<button type="button" class="med-btn off" data-a="medOpen" data-tip="' + esc(m.tip) + '"><span class="rd-med off"><span class="em">' + m.em + '</span><span class="lk">🔒</span></span><b>' + esc(m.t) + '</b><small>' + esc(m.s || 'À débloquer') + '</small></button>';
+    });
+    h += '</div>';
+  }
   return h;
 }
+ACT.shareFiche = () => {
+  const p = cur().p, pl = player(p.pid); if (!pl) return;
+  const S = curSeason() || {}, sid = p.sid || S.id;
+  const st = stats(sid, pl.id), pm = playedMatches(pl.id, sid), fr = n => String(n).replace('.', ',');
+  const duo = playerComplice(pl.id, sid);
+  const M = medalsOf(pl.id, sid);
+  const withPlaces = pm.filter(r => r.m.compo && r.m.compo.places && Object.keys(r.m.compo.places).length);
+  const tits = withPlaces.filter(r => isStarter(r.m, pl.id)).length;
+  const cd = cardData(pl.id, true);
+  const card = document.createElement('canvas');
+  try { PFT_CARDS.drawCard(card, cd, 1.4); } catch (er) {}
+  const scope = sid === '*' ? 'Carrière' : 'Saison ' + ((DB.Saisons[sid] || S).libelle || '');
+  const F = {
+    scope, name: pl.nom, numero: pl.numero, poste: posteLbl(pl.poste),
+    starts: withPlaces.length ? 'Titulaire ' + tits + ' fois · Banc ' + (withPlaces.length - tits) + ' fois' : '',
+    duo: duo ? pname(duo.id) + ' (' + plural(duo.total, 'but ensemble', 'buts ensemble') + ')' : '',
+    st: { mj: st.mj, b: st.b, pd: st.pd, v: st.v, bm: st.mj ? fr((st.b / st.mj).toFixed(1)) : '0' },
+    card, medals: M.unlocked.slice(0, 6),
+    club: { name: S.club || '', abbr: S.abrev || '', cat: S.categorie || '', c1: S.couleur1 || '#2A4B71', c2: S.couleur2 || '#E5D52B', logoImg: imgEl(S.logo) },
+    appIcon: APP_ICON.complete && APP_ICON.naturalWidth ? APP_ICON : null
+  };
+  const cv = document.createElement('canvas');
+  DLL_RECAP.drawFiche(cv, F);
+  const txt = '⚽ Fiche de ' + pl.nom + ' (' + scope + ') : ' + st.mj + ' matchs, ' + bpLine(st.b, st.pd) + ' · ' + (S.club || 'Dans la Lucarne');
+  shareCanvas(cv, 'fiche-' + String(pl.nom || 'joueur').replace(/[^a-z0-9]+/gi, '-').toLowerCase(), txt, 'Fiche de ' + pl.nom);
+};
 const HEAD_IC = '<span class="c" title="Matchs joués"><span class="hi">' + SI.pitch + '</span></span><span class="c" title="Buts"><span class="hi">' + IC_BALL + '</span></span><span class="c" title="Passes décisives"><span class="hi">' + IC_BOOT + '</span></span>';
 function detailStats(pid, sid) {
   const ss = seasons(), st = stats(sid, pid), tot = st.b || 1;
@@ -198,7 +332,7 @@ function photoEditor() {
     '<label class="flab" for="peZ">Zoom</label><input id="peZ" class="range" type="range" min="1" max="3" step="0.01" value="' + PE.cadre.zoom + '"><p class="mu" style="text-align:center">Fais glisser la photo pour la placer.</p></div>' +
     '<div class="row">' + (PE.isNew ? '' : '<button type="button" class="btn2 danger" id="peDel" style="flex:none;width:auto">' + ICON.trash + '</button>') + '<button type="button" class="btn2" data-a="sheetClose">Annuler</button><button type="button" class="btn" id="peOk">Enregistrer</button></div>');
   const cv = $('#peCv'), dpr = Math.min(3, window.devicePixelRatio || 1);
-  const draw = () => { const d = cardData(PE.pid, true); d.photoImg = PE.img; d.cadre = PE.cadre; PFT_CARDS.drawCard(cv, d, s * dpr); };
+  const draw = () => { const d = cardData(PE.pid, true, null, { noSeason: true }); d.photoImg = PE.img; d.cadre = PE.cadre; PFT_CARDS.drawCard(cv, d, s * dpr); };
   draw();
   $('#peZ').oninput = e => { PE.cadre.zoom = +e.target.value; draw(); };
   let drag = null;
@@ -240,41 +374,97 @@ SCREENS.palmares = () => {
   return { html: h, tab: 'palmares' };
 };
 /* tableau des joueurs, triable en touchant l'en-tête d'une colonne */
-const PAL = { sid: '', k: 'b', dir: -1 };
-const PCOLS = [['mj', 'MJ', 'Matchs joués'], ['b', 'Buts', ''], ['pd', 'PD', 'Passes décisives'], ['am', 'Amic.', 'Matchs amicaux'], ['pl', 'Plat.', 'Matchs en plateau'], ['to', 'Tourn.', 'Matchs en tournoi'], ['bm', 'B/M', 'Buts par match'], ['pm', 'PD/M', 'Passes D par match'], ['v', 'Vict.', 'Victoires']];
-function playersTable(P) {
-  const ss = seasons(), sid = P.sid || reg('saison');
-  const ids = new Set();
-  if (sid === '*') { ss.forEach(s => (s.effectif || []).forEach(x => ids.add(x))); }
-  else (DB.Saisons[sid] && DB.Saisons[sid].effectif || []).forEach(x => ids.add(x));
+const PAL = { sid: '', k: 'b', dir: -1, cat: 'gen' };
+const PCOLS_ALL = {
+  mj: ['mj', 'MJ', 'Matchs joués'],
+  tit: ['tit', 'Tit.', 'Titularisations'],
+  b: ['b', 'Buts', 'Buts marqués'],
+  pd: ['pd', 'PD', 'Passes décisives'],
+  dec: ['dec', 'B+PD', 'Buts + passes décisives'],
+  bm: ['bm', 'B/M', 'Buts par match'],
+  pm: ['pm', 'PD/M', 'Passes D par match'],
+  v: ['v', 'Vict.', 'Victoires'],
+  pctv: ['pctv', '%V', 'Pourcentage de victoires'],
+  am: ['am', 'Amic.', 'Matchs amicaux'],
+  pl: ['pl', 'Plat.', 'Matchs en plateau'],
+  to: ['to', 'Tourn.', 'Matchs en tournoi']
+};
+const PCATS = {
+  gen: { lbl: 'Général', cols: ['mj', 'tit', 'b', 'pd', 'dec', 'v', 'pctv'] },
+  eff: { lbl: 'Efficacité', cols: ['mj', 'b', 'bm', 'pd', 'pm', 'dec', 'pctv'] },
+  comp: { lbl: 'Compétitions', cols: ['mj', 'am', 'pl', 'to', 'v'] },
+  all: { lbl: 'Tout', cols: ['mj', 'tit', 'b', 'pd', 'dec', 'bm', 'pm', 'v', 'pctv', 'am', 'pl', 'to'] }
+};
+function playersTable(P, opts) {
+  opts = opts || {};
+  const ss = seasons(), sid = opts.sid || P.sid || reg('saison');
+  const ids = opts.ids ? opts.ids : new Set();
+  if (!opts.ids) {
+    if (sid === '*') { ss.forEach(s => (s.effectif || []).forEach(x => ids.add(x))); }
+    else (DB.Saisons[sid] && DB.Saisons[sid].effectif || []).forEach(x => ids.add(x));
+  }
+  const evs = sid === '*' ? rows('Rencontres').filter(e => DB.Saisons[e.saison] && TYPE_LBL[e.type]) : eventsOf(sid);
+  const doneMs = [];
+  evs.forEach(e => matchesOf(e.id).filter(isDone).forEach(m => doneMs.push(m)));
   const list = Array.from(ids).filter(player).map(id => {
     const st = stats(sid, id);
-    return { id, nom: pname(id), mj: st.mj, b: st.b, pd: st.pd, am: st.type.amical.mj, pl: st.type.plateau.mj, to: st.type.tournoi.mj, bm: st.mj ? st.b / st.mj : 0, pm: st.mj ? st.pd / st.mj : 0, v: st.v };
+    let tit = 0;
+    doneMs.forEach(m => { if (isStarter(m, id)) tit++; });
+    return { id, nom: pname(id), mj: st.mj, tit, b: st.b, pd: st.pd, dec: st.b + st.pd, am: st.type.amical.mj, pl: st.type.plateau.mj, to: st.type.tournoi.mj, bm: st.mj ? st.b / st.mj : 0, pm: st.mj ? st.pd / st.mj : 0, v: st.v, pctv: st.mj ? Math.round(st.v / st.mj * 100) : 0 };
   });
-  const k = P.k, dir = P.dir;
+  const cat = PCATS[P.cat] ? P.cat : 'gen';
+  const cols = PCATS[cat].cols.map(k => PCOLS_ALL[k]);
+  const k = (P.k === 'nom' || PCOLS_ALL[P.k]) ? P.k : 'b', dir = P.dir;
   list.sort((a, b) => k === 'nom' ? dir * String(a.nom).localeCompare(b.nom) : dir * (a[k] - b[k]) || String(a.nom).localeCompare(b.nom));
-  const f = (r, c) => c === 'bm' || c === 'pm' ? r[c].toFixed(2).replace('.', ',') : r[c];
-  let h = '<div class="lbl-row" style="margin-top:6px"><p class="lbl">Statistiques des joueurs</p></div>';
-  h += '<div class="scroll-x">' + ss.map(s => '<button type="button" class="chip' + (s.id === sid ? ' on' : '') + '" data-a="palTSeason" data-id="' + s.id + '">' + esc(s.libelle) + '</button>').join('') + '<button type="button" class="chip' + (sid === '*' ? ' on' : '') + '" data-a="palTSeason" data-id="*">Toutes</button></div>';
-  if (!list.length) return h + '<div class="empty">Aucun joueur pour cette saison.</div>';
+  const f = (r, c) => c === 'bm' || c === 'pm' ? r[c].toFixed(2).replace('.', ',') : c === 'pctv' ? (r.mj ? r.pctv + '%' : '—') : r[c];
+  let h = opts.noTitle ? '' : '<div class="lbl-row" style="margin-top:6px"><p class="lbl">Statistiques des joueurs</p></div>';
+  if (!opts.noSeasonBar) h += '<div class="scroll-x">' + ss.map(s => '<button type="button" class="chip' + (s.id === sid ? ' on' : '') + '" data-a="palTSeason" data-id="' + s.id + '">' + esc(s.libelle) + '</button>').join('') + '<button type="button" class="chip' + (sid === '*' ? ' on' : '') + '" data-a="palTSeason" data-id="*">Toutes</button></div>';
+  h += '<div class="scroll-x">' + Object.keys(PCATS).map(ck => '<button type="button" class="chip' + (ck === cat ? ' on' : '') + '" data-a="palCat" data-k="' + ck + '">' + PCATS[ck].lbl + '</button>').join('') + '</div>';
+  if (!list.length) return h + '<div class="empty">Aucun joueur pour cette sélection.</div>';
   const arrow = c => c === k ? (dir < 0 ? ' ▼' : ' ▲') : '';
   h += '<div class="ptable-wrap"><table class="ptable"><thead><tr><th class="pn"><button type="button" data-a="palSort" data-k="nom">Joueur' + arrow('nom') + '</button></th>' +
-    PCOLS.map(c => '<th><button type="button" data-a="palSort" data-k="' + c[0] + '" title="' + esc(c[2] || c[1]) + '"' + (c[0] === k ? ' class="on"' : '') + '>' + c[1] + arrow(c[0]) + '</button></th>').join('') + '</tr></thead><tbody>' +
-    list.map(r => '<tr' + (r.id === suiviId() ? ' class="me"' : '') + '><th class="pn"><button type="button" data-a="go" data-s="fiche" data-p=\'{"pid":"' + r.id + '"}\'>' + esc(r.nom) + '</button></th>' + PCOLS.map(c => '<td' + (c[0] === k ? ' class="on"' : '') + '>' + f(r, c[0]) + '</td>').join('') + '</tr>').join('') +
-    '</tbody></table></div><p class="mu">Touche un titre de colonne pour trier · MJ = matchs joués · B/M et PD/M = moyenne par match.</p>';
+    cols.map(c => '<th><button type="button" data-a="palSort" data-k="' + c[0] + '" title="' + esc(c[2] || c[1]) + '"' + (c[0] === k ? ' class="on"' : '') + '>' + c[1] + arrow(c[0]) + '</button></th>').join('') + '</tr></thead><tbody>' +
+    list.map(r => '<tr' + (r.id === suiviId() ? ' class="me"' : '') + '><th class="pn"><button type="button" data-a="go" data-s="fiche" data-p=\'{"pid":"' + r.id + '"}\'>' + esc(r.nom) + '</button></th>' + cols.map(c => '<td' + (c[0] === k ? ' class="on"' : '') + '>' + f(r, c[0]) + '</td>').join('') + '</tr>').join('') +
+    '</tbody></table></div><p class="mu">Touche un titre de colonne pour trier · Tit. = titularisations · B+PD = actions décisives · %V = victoires.</p>';
   return h;
 }
 ACT.palSort = (el, d) => { if (PAL.k === d.k) PAL.dir = -PAL.dir; else { PAL.k = d.k; PAL.dir = d.k === 'nom' ? 1 : -1; } render(); };
 ACT.palTSeason = (el, d) => { PAL.sid = d.id; render(); };
+ACT.palCat = (el, d) => { if (PCATS[d.k]) { PAL.cat = d.k; render(); } };
 ACT.palSeason = (el, d) => { NAV = [{ s: 'list', p: { sid: d.id } }]; render(); };
 
 /* ---------- réglages ---------- */
+function displaySettingsCard(adm) {
+  const dark = getTheme() !== 'light';
+  const sraw = SEASON_RAW;
+  const scfg = sraw ? (seasonCfg().find(x => x.k === sraw.k) || { ic: '✨', name: sraw.k }) : null;
+  let h = '<div class="card"><p class="lbl">Affichage</p>';
+  h += '<div class="rg-row"><div><b>Mode sombre</b><small>Thème nuit de stade (sinon thème clair haute lisibilité plein soleil)</small></div>' +
+    '<label class="tgl"><input type="checkbox" id="rgDark"' + (dark ? ' checked' : '') + '><i></i></label></div>';
+  if (sraw && !sraw.preview) {
+    h += '<div class="rg-row"><div><b>' + scfg.ic + ' Thème ' + esc(scfg.name) + '</b><small>Habillage temporaire actif (cartes, décor du terrain et ambiance)</small></div>' +
+      '<label class="tgl"><input type="checkbox" id="rgSeason"' + (!sraw.optedOut ? ' checked' : '') + '><i></i></label></div>';
+  }
+  if (adm) h += '<button type="button" class="btn2" data-a="go" data-s="themes">🎨 Thèmes de saison (dates & aperçu)</button>';
+  h += '</div>';
+  return h;
+}
+function bindDisplayToggles() {
+  const d = $('#rgDark');
+  if (d) d.onchange = () => setTheme(d.checked ? 'dark' : 'light');
+  const s = $('#rgSeason');
+  if (s && SEASON_RAW) s.onchange = () => {
+    if (s.checked) LS.del('saisonOff'); else LS.set('saisonOff', SEASON_RAW.id);
+    seasonChanged();
+  };
+}
 SCREENS.settings = () => {
   if (isParent()) return parentSettings();
   const S = curSeason(), lg = imgData(S.logo), st = stats(S.id);
   let h = topBar('Réglages', 'Dans la Lucarne · version ' + VERSION_APP, { logo: false });
   h += '<div class="main">';
   if (!isStandalone()) h += installCard(false);
+  h += displaySettingsCard(true);
   h += '<div class="card"><p class="lbl">Club</p><div class="row">' + (lg ? '<img src="' + lg + '" alt="" style="width:50px;height:50px;object-fit:contain">' : '') + '<div style="flex:1"><div class="cd" style="font-size:20px">' + esc(S.club) + '</div><p class="mu">' + esc([S.abrev, S.categorie].filter(Boolean).join(' · ')) + '</p></div><span class="sw" style="background:var(--c1)"></span><span class="sw" style="background:var(--c2)"></span></div>' +
     '<button type="button" class="btn2" data-a="go" data-s="setup" data-p=\'{"edit":1}\'>Modifier ou changer de club</button><p class="mu">Logo, couleurs, nom et abréviation de la saison en cours. Les saisons passées gardent leur logo dans le Palmarès.</p></div>';
   h += '<div class="card"><p class="lbl">Saison</p><div class="lbl-row"><span class="cd" style="font-size:22px">' + esc(S.libelle) + '</span><span style="font-size:13px;font-weight:700;color:var(--win)">En cours</span></div><p class="mu">' + st.mj + ' matchs · ' + eventsOf(S.id).length + ' rencontres</p><button type="button" class="btn" data-a="go" data-s="endSeason">Archiver et démarrer la saison suivante</button></div>';
@@ -289,7 +479,50 @@ SCREENS.settings = () => {
     (nProp ? '<button type="button" class="btn2" data-a="go" data-s="props" style="color:#FFC46B">' + nProp + ' photo' + (nProp > 1 ? 's proposées' : ' proposée') + ' à valider</button>' : '') + '</div>';
   h += '<div class="card"><p class="lbl">Ce téléphone</p><p class="mu">Connecté en administrateur' + (ME && ME.nom && ME.id ? ' (' + esc(ME.nom) + ')' : '') + '.</p><button type="button" class="btn2" data-a="accOut">Se déconnecter de ce téléphone</button></div>';
   h += '</div>';
-  return { html: h, tab: 'settings' };
+  return { html: h, tab: 'settings', after: bindDisplayToggles };
+};
+/* V4 : écran admin des 4 thèmes saisonniers (repris de FUT 5V5) */
+SCREENS.themes = () => {
+  if (isParent()) return parentSettings();
+  const list = seasonCfg(), pv = LS.get('saisonPrev', ''), active = seasonAt(seasonNow());
+  let h = topBar('Thèmes de saison', 'Habillages temporaires automatiques', { back: true });
+  h += '<div class="main"><p class="mu">Chaque thème s\'active automatiquement aux dates choisies (format JJ/MM) pour toute l\'équipe. L\'aperçu n\'est visible que sur ton téléphone.</p>';
+  list.forEach(s => {
+    const isPv = pv === s.k, isLive = active && active.k === s.k;
+    h += '<div class="sz-card"><div class="sz-h"><span>' + s.ic + '</span><span>' + esc(s.name) + '</span>' +
+      (isPv ? '<span class="badge" style="background:var(--gold);color:#0C1A3D">Aperçu</span>' : isLive ? '<span class="badge" style="background:var(--win);color:#08311A">En cours</span>' : '') +
+      '<button type="button" class="chip' + (isPv ? ' on' : '') + '" style="margin-left:auto" data-a="szPrev" data-k="' + s.k + '">' + (isPv ? 'Arrêter' : '👁️ Aperçu') + '</button></div>' +
+      '<div class="sz-grid"><div class="field"><label for="szS_' + s.k + '">Début (JJ/MM)</label><input id="szS_' + s.k + '" class="inp" value="' + esc(mdToFr(s.start)) + '" placeholder="01/12"></div>' +
+      '<div class="field"><label for="szE_' + s.k + '">Fin (JJ/MM)</label><input id="szE_' + s.k + '" class="inp" value="' + esc(mdToFr(s.end)) + '" placeholder="30/12"></div>' +
+      '<div class="field"><label for="szH_' + s.k + '">Heure</label><input id="szH_' + s.k + '" class="inp" inputmode="numeric" value="' + esc(s.heure != null ? s.heure : 10) + '" placeholder="10"></div></div></div>';
+  });
+  h += '<button type="button" class="btn" data-a="szSave">Enregistrer les dates</button>';
+  h += '<button type="button" class="btn2" data-a="szReset">Remettre les dates par défaut</button>';
+  h += '</div>';
+  return { html: h };
+};
+ACT.szPrev = (el, d) => {
+  const curPv = LS.get('saisonPrev', '');
+  if (curPv === d.k) LS.del('saisonPrev'); else LS.set('saisonPrev', d.k);
+  seasonChanged();
+};
+ACT.szSave = () => {
+  const seasons = {};
+  for (const s of SEASONS_DEF) {
+    const a = frToMd(($('#szS_' + s.k) || {}).value), b = frToMd(($('#szE_' + s.k) || {}).value);
+    const hr = Math.max(0, Math.min(23, Math.floor(num(($('#szH_' + s.k) || {}).value))));
+    if (!a || !b) return toast('Date invalide pour ' + s.name + ' (format JJ/MM).');
+    seasons[s.k] = { start: a, end: b, heure: hr };
+  }
+  commit([put('Reglages', { id: 'themes', valeur: JSON.stringify({ seasons }) })]);
+  seasonChanged();
+  toast('Dates des thèmes enregistrées');
+};
+ACT.szReset = async () => {
+  if (!await confirmBox('Dates par défaut ?', 'Les 4 thèmes reprendront leurs dates d\'origine (Halloween, Noël, Bonne année, Poisson d\'avril).', 'Réinitialiser')) { render(); return; }
+  commit([put('Reglages', { id: 'themes', valeur: '' })]);
+  seasonChanged();
+  toast('Dates remises par défaut');
 };
 ACT.rejRetry = () => { REJECTED.forEach(r => OUTBOX.push(r.op)); REJECTED = []; LS.set('rejected', []); saveOutbox(); SYNC.since = Date.now(); flushSoon(100); render(); };
 ACT.rejDrop = async () => { if (!await confirmBox('Ignorer ?', 'Ces modifications refusées ne seront pas enregistrées dans le Google Sheet.', 'Ignorer', true)) { render(); return; } REJECTED = []; LS.set('rejected', []); rebuildDb(); render(); };
@@ -313,11 +546,12 @@ function parentSettings() {
   let h = topBar('Réglages', 'Dans la Lucarne · version ' + VERSION_APP, { logo: false });
   h += '<div class="main">';
   if (!isStandalone()) h += installCard(false);
+  h += displaySettingsCard(false);
   h += '<div class="card"><p class="lbl">' + (kids.length > 1 ? 'Mes enfants' : 'Mon enfant') + '</p>' + (kids.length ? kids.map(k => '<button type="button" class="it" data-a="kidSwitch" data-id="' + k + '"><span class="grow" style="font-weight:700">' + esc(pname(k)) + '</span>' + (k === suiviId() ? '<span style="color:var(--c2);font-weight:700">Affiché</span>' : '<span class="mu">Afficher</span>') + '</button>').join('') : '<p class="mu">Pas encore choisi.</p>') +
     '<button type="button" class="btn2" data-a="go" data-s="welcome">' + (kids.length ? 'Modifier' : 'Choisir mon enfant') + '</button></div>';
   h += '<div class="card"><p class="lbl">Accès</p><p class="mu">Tu consultes l\'appli de ' + esc(S.club || 'l\'équipe') + ' avec ton lien personnel' + (ME && ME.nom ? ' (' + esc(ME.nom) + ')' : '') + '. Ne le transfère pas : il ne marche que sur 2 téléphones.</p><div class="row"><span id="syncDot" class="syncdot ' + syncState() + '"></span><p class="mu" id="syncTxt" style="flex:1">' + esc(syncText()) + '</p></div><button type="button" class="btn2" data-a="diag">Tester la connexion</button></div>';
   h += '</div>';
-  return { html: h, tab: 'settings' };
+  return { html: h, tab: 'settings', after: bindDisplayToggles };
 }
 ACT.kidSwitch = (el, d) => { LS.set('kid', d.id); render(); };
 ACT.accOut = async () => {
@@ -472,7 +706,7 @@ ACT.propNo = (el, d) => { const x = DB.Propositions[d.id]; if (!x) return; commi
 /* consultation : les boutons de modification sont cachés (et bloqués) chez les parents */
 (function roStyle() {
   const hide = Object.keys(ACT).filter(k => !RO_OK.has(k) && k !== 'lEdit').map(k => '.ro [data-a="' + k + '"]');
-  hide.push('.ro [data-s="setup"]', '.ro [data-s="endSeason"]', '.ro [data-s="compo"]', '.ro [data-s="new"]', '.ro [data-s="parents"]', '.ro [data-s="props"]');
+  hide.push('.ro [data-s="setup"]', '.ro [data-s="endSeason"]', '.ro [data-s="compo"]', '.ro [data-s="new"]', '.ro [data-s="parents"]', '.ro [data-s="props"]', '.ro [data-s="themes"]');
   const st = document.createElement('style');
   st.textContent = hide.join(',') + '{display:none!important}.ro [data-a="lEdit"]{pointer-events:none}';
   document.head.appendChild(st);
@@ -858,14 +1092,15 @@ ACT.shareTxt = async (el, d) => {
   openSheet('<h2>Texte à partager</h2><textarea class="inp" style="height:180px;padding:10px;white-space:pre-wrap" readonly>' + esc(t) + '</textarea><div class="row"><button type="button" class="btn2" id="txCopy">Copier</button><a class="btn" href="https://wa.me/?text=' + encodeURIComponent(t) + '" target="_blank" rel="noopener">WhatsApp</a></div><button type="button" class="btn2" data-a="sheetClose">Fermer</button>');
   $('#txCopy').onclick = async () => { try { await navigator.clipboard.writeText(t); toast('Texte copié'); } catch (e) { toast('Copie impossible'); } };
 };
-async function shareCanvas(cv, name, text) {
+async function shareCanvas(cv, name, text, title) {
   const blob = await new Promise(ok => cv.toBlob(ok, 'image/png'));
   const file = new File([blob], name + '.png', { type: 'image/png' });
   try {
     if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], text }); return; }
   } catch (e) { if (e && e.name === 'AbortError') return; }
   const url = URL.createObjectURL(blob);
-  openSheet('<h2>Compte rendu</h2><img src="' + url + '" alt="Compte rendu" style="width:100%;border-radius:12px"><a class="btn" href="' + url + '" download="' + esc(name) + '.png">' + ICON.dl + 'Enregistrer l\'image</a><button type="button" class="btn2" data-a="sheetClose">Fermer</button>');
+  const ttl = title || 'Compte rendu';
+  openSheet('<h2>' + esc(ttl) + '</h2><img src="' + url + '" alt="' + esc(ttl) + '" style="width:100%;border-radius:12px"><a class="btn" href="' + url + '" download="' + esc(name) + '.png">' + ICON.dl + 'Enregistrer l\'image</a><button type="button" class="btn2" data-a="sheetClose">Fermer</button>');
 }
 /* distinctions de fin de tournoi */
 function distinctionSheet(e) {

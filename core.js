@@ -1,6 +1,6 @@
 /* Dans la Lucarne : données, synchronisation avec le Google Sheet, outils communs */
 'use strict';
-const VERSION_APP = '3.0';
+const VERSION_APP = '4.0';
 const API_URL = ((window.PFT_CONFIG || {}).apiUrl || '').trim();
 const TABLES = ['Reglages', 'Saisons', 'Joueurs', 'Rencontres', 'Matchs', 'Buts', 'Images', 'Parents', 'Propositions'];
 
@@ -49,7 +49,7 @@ function wipeLocal() {
 const isParent = () => ME ? ME.role !== 'admin' : CODE.length === 64;
 const isAdmin = () => !isParent();
 /* actions permises en consultation (les autres sont cachées et bloquées ; le script refuse aussi) */
-const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'listFilter', 'listSeason', 'mTab', 'openEvent', 'openMatch', 'palSeason', 'palSort', 'palTSeason', 'shareImg', 'shareTxt', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut']);
+const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'listFilter', 'listSeason', 'mTab', 'openEvent', 'openMatch', 'palSeason', 'palSort', 'palTSeason', 'palCat', 'shareImg', 'shareTxt', 'shareCompo', 'shareFiche', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'medOpen', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut', 'themeToggle', 'seasonOptOut', 'seasonBarClose', 'seasonBarGo', 'cView', 'sqView', 'sqPoste']);
 const RO_SCREENS = new Set(['home', 'list', 'event', 'match', 'live', 'squad', 'fiche', 'palmares', 'settings', 'welcome', 'acces']);
 let SYNC = { busy: false, last: LS.get('lastSync', 0), error: '', sheetUrl: LS.get('sheetUrl', '') };
 
@@ -285,18 +285,255 @@ async function shrinkPhoto(dataUrl, max) {
   return c.toDataURL('image/jpeg', .86);
 }
 
-/* ---------- couleurs ---------- */
+/* ---------- couleurs, mode clair/sombre & thèmes de saison (V4, repris de FUT 5V5) ---------- */
 const hex2rgb = h => { h = String(h || '').replace('#', ''); if (h.length === 3) h = h.split('').map(x => x + x).join(''); const n = parseInt(h || '0', 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
 const rgb2hex = (r, g, b) => '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('').toUpperCase();
 function lum(h) { const [r, g, b] = hex2rgb(h).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * r + .7152 * g + .0722 * b; }
 const onColor = h => lum(h) > .36 ? '#0D1118' : '#FFFFFF';
+const mixHex = (h, k) => { const [r, g, b] = hex2rgb(h); return rgb2hex(r * k, g * k, b * k); };
+function getTheme() { return LS.get('theme', 'dark') === 'light' ? 'light' : 'dark'; }
+function setTheme(mode) {
+  const light = mode === 'light';
+  LS.set('theme', light ? 'light' : 'dark');
+  if (light) document.documentElement.dataset.theme = 'light';
+  else delete document.documentElement.dataset.theme;
+  applyTheme();
+  if (typeof render === 'function') render();
+}
+function toggleTheme() { setTheme(getTheme() === 'light' ? 'dark' : 'light'); }
 function applyTheme() {
   const s = curSeason();
   const c1 = (s && s.couleur1) || '#2A4B71', c2 = (s && s.couleur2) || '#E5D52B';
   const st = document.documentElement.style;
+  const [r1, g1, b1] = hex2rgb(c1), [r2, g2, b2] = hex2rgb(c2);
   st.setProperty('--c1', c1); st.setProperty('--c2', c2);
   st.setProperty('--on1', onColor(c1)); st.setProperty('--on2', onColor(c2));
-  const m = $('meta[name=theme-color]'); if (m) m.content = document.body.classList.contains('neutral') ? '#121315' : c1;
+  st.setProperty('--c1-rgb', r1 + ',' + g1 + ',' + b1);
+  st.setProperty('--c2-rgb', r2 + ',' + g2 + ',' + b2);
+  st.setProperty('--bg-top', mixHex(c1, .34));
+  st.setProperty('--bg-bot', mixHex(c1, .16));
+  const light = getTheme() === 'light';
+  if (light) document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme;
+  const m = $('meta[name=theme-color]');
+  if (m) m.content = document.body.classList.contains('neutral') ? (light ? '#EEF2FA' : '#121315') : c1;
+}
+
+/* ---------- thèmes de saison (identiques à FUT 5V5) ---------- */
+const SEASONS_DEF = [
+  { k: 'halloween', name: 'Halloween', ic: '🎃', start: '10-25', end: '11-02', heure: 10 },
+  { k: 'noel', name: 'Noël', ic: '🎄', start: '12-01', end: '12-30', heure: 10 },
+  { k: 'nouvelan', name: 'Bonne année', ic: '🥂', start: '12-31', end: '01-06', heure: 10 },
+  { k: 'poisson', name: "Poisson d'avril", ic: '🐟', start: '04-01', end: '04-01', heure: 10 }
+];
+let SEASON = null, SEASON_RAW = null, sdRaf = 0, sdResize = null;
+const seasonNow = () => window.DLL_SEASON_NOW ? new Date(window.DLL_SEASON_NOW) : new Date();
+const mdOf = d => String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const fmtMD = md => { const [m, d] = String(md || '').split('-').map(Number); if (!m || !d) return ''; return d + (d === 1 ? 'er' : '') + ' ' + ['janv.', 'févr.', 'mars', 'avril', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'][m - 1]; };
+const mdToFr = md => { const [m, d] = String(md || '').split('-'); return m && d ? d + '/' + m : ''; };
+const frToMd = fr => { const x = /^(\d{1,2})\D+(\d{1,2})$/.exec(String(fr || '').trim()); if (!x) return ''; const d = +x[1], m = +x[2]; if (m < 1 || m > 12 || d < 1 || d > 31) return ''; return String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0'); };
+function themesReg() { try { return JSON.parse(reg('themes') || '{}') || {}; } catch (e) { return {}; } }
+function seasonCfg() {
+  const s = (themesReg().seasons) || {};
+  return SEASONS_DEF.map(x => Object.assign({}, x, s[x.k] || {}));
+}
+function seasonAt(d) {
+  const t = mdOf(d);
+  for (const x of seasonCfg()) {
+    const a = x.start, b = x.end; if (!a || !b) continue;
+    const h = x.heure >= 0 ? +x.heure : 10;
+    if (t === a && d.getHours() < h) continue;
+    if (a <= b ? (t >= a && t <= b) : (t >= a || t <= b)) {
+      return { k: x.k, id: x.k + '-' + ((a > b && t <= b) ? d.getFullYear() - 1 : d.getFullYear()) };
+    }
+  }
+  return null;
+}
+function computeSeason() {
+  const fz = window.DLL_SEASON_FORCE; if (fz && SEASONS_DEF.some(x => x.k === fz)) return { k: fz, id: fz + '-demo', demo: true };
+  const q = (location.search.match(/[?&]saison=(\w+)/) || [])[1];
+  if (q && SEASONS_DEF.some(x => x.k === q)) return { k: q, id: q + '-test', preview: true };
+  const pv = LS.get('saisonPrev', '');
+  if (pv && isAdmin() && SEASONS_DEF.some(x => x.k === pv)) return { k: pv, id: pv + '-apercu', preview: true };
+  const s = seasonAt(seasonNow());
+  if (!s) return null;
+  if (LS.get('saisonOff', '') === s.id) s.optedOut = true;
+  return s;
+}
+const seasonYear = () => { const d = seasonNow(); return d.getFullYear() + (d.getMonth() === 11 ? 1 : 0); };
+const SEASON_LOGO = {
+  halloween: { css: 'right:-10px;bottom:-6px;font-size:20px;transform:rotate(12deg)', html: '🎃' },
+  noel: { css: 'left:-8px;top:-12px;width:30px;transform:rotate(-22deg)', html: '<svg viewBox="0 0 62 54" width="30" height="26"><path d="M8 40Q20 4 50 8Q40 20 46 34z" fill="#d6322b"/><rect x="2" y="36" width="50" height="12" rx="6" fill="#f5f7fc"/><circle cx="52" cy="10" r="7" fill="#f5f7fc"/></svg>' },
+  nouvelan: { css: 'right:-10px;top:-6px;font-size:20px;transform:rotate(-8deg)', html: '🎉' },
+  poisson: { css: 'right:-12px;bottom:-5px;transform:rotate(-16deg)', html: '<svg viewBox="0 0 60 34" width="34" height="20"><path d="M4 17Q16 2 36 6Q48 8 52 17Q48 26 36 28Q16 32 4 17z" fill="#ff9d3c" stroke="#fff" stroke-width="2"/><path d="M50 17L60 6V28z" fill="#ff9d3c" stroke="#fff" stroke-width="2"/><circle cx="14" cy="14" r="2.6" fill="#1b1b1b"/><path d="M24 10q4 7 0 14M31 9q4 8 0 16" stroke="#fff" stroke-width="1.6" fill="none" opacity=".8"/></svg>' }
+};
+function seasonLogoHtml() {
+  if (!SEASON || !SEASON_LOGO[SEASON.k]) return '';
+  const L = SEASON_LOGO[SEASON.k];
+  return '<span class="s-logo" aria-hidden="true" style="' + L.css + '">' + L.html + '</span>';
+}
+function seasonDecoHtml(k) {
+  if (k === 'halloween') return '<svg class="sd" style="left:0;top:0" width="150" height="150" viewBox="0 0 150 150"><g stroke="rgba(255,255,255,.3)" fill="none" stroke-width="1.2"><path d="M0 0L150 40M0 0L110 110M0 0L40 150"/><path d="M38 10Q30 22 12 30M75 20Q60 45 26 60M112 30Q90 70 40 100M150 40Q120 95 58 140"/><path d="M58 15Q45 34 18 45M95 25Q76 58 33 80M130 35Q105 82 48 120"/></g><path d="M86 68v22" stroke="rgba(255,255,255,.45)"/><circle cx="86" cy="94" r="5" fill="#111"/><g stroke="#111" stroke-width="1.4"><path d="M81 92l-5-4M81 96l-6 1M91 92l5-4M91 96l6 1"/></g></svg>' +
+    '<svg class="sd" style="right:0;top:0;transform:scaleX(-1)" width="110" height="110" viewBox="0 0 150 150"><g stroke="rgba(255,255,255,.24)" fill="none" stroke-width="1.4"><path d="M0 0L150 40M0 0L110 110M0 0L40 150"/><path d="M38 10Q30 22 12 30M75 20Q60 45 26 60M112 30Q90 70 40 100"/></g></svg>';
+  if (k === 'noel') {
+    const cols = ['#ff5a5a', '#f2d27a', '#5ad1ff', '#7dff8a'], w = Math.max(390, window.innerWidth || 400);
+    let b = '', wire = 'M0 10';
+    for (let x = 0; x <= w; x += 6) wire += ' L' + x + ' ' + (10 + 10 * Math.sin(x / 30)).toFixed(1);
+    for (let i = 0, x = 12; x < w; x += 26, i++) b += '<circle cx="' + x + '" cy="' + (14 + 10 * Math.sin(x / 30)).toFixed(1) + '" r="4.5" fill="' + cols[i % 4] + '" style="filter:drop-shadow(0 0 5px ' + cols[i % 4] + ');animation:sdTw ' + (1.2 + (i % 3) * .4) + 's ease-in-out ' + (i % 5) * .3 + 's infinite alternate"/>';
+    return '<svg class="sd" style="left:0;top:0" width="' + w + '" height="34" viewBox="0 0 ' + w + ' 34"><path d="' + wire + '" stroke="#1d3b2a" stroke-width="2" fill="none"/>' + b + '</svg>';
+  }
+  return '';
+}
+function seasonParticles(cv, k) {
+  const ctx = cv.getContext('2d'), dpr = Math.min(2, window.devicePixelRatio || 1); let W = 0, H = 0;
+  const size = () => { W = window.innerWidth || 390; H = window.innerHeight || 844; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
+  size(); sdResize = size; window.addEventListener('resize', size);
+  const R = Math.random, N = { halloween: 7, noel: 34, nouvelan: 22, poisson: 12 }[k] || 16, COL = ['#f5d77a', '#fff3c4', '#c9a2ff', '#ff8fb1', '#8fd0ff'];
+  const mk = init => {
+    const p = { x: R() * W, y: init ? R() * H : -20, s: .5 + R(), a: R() * 6.28, v: R(), vx: 0, vy: 0 };
+    if (k === 'halloween') { p.y = 40 + R() * H * .55; if (!init) p.x = -30; p.vx = 14 + R() * 20; }
+    else if (k === 'noel') p.vy = 14 + R() * 22;
+    else if (k === 'nouvelan') { p.vy = 16 + R() * 18; p.c = COL[R() * 5 | 0]; }
+    else if (k === 'poisson') { p.fish = R() < .3; if (p.fish) { if (!init) p.x = -30; p.vx = 16 + R() * 14; } else { if (!init) p.y = H + 20; p.vy = -(10 + R() * 16); } }
+    return p;
+  };
+  const P = []; for (let i = 0; i < N; i++) P.push(mk(true));
+  const draw = p => {
+    if (k === 'halloween') {
+      const f = Math.sin(p.a * 7) * .6 + .7, z = .7 + p.s * .5; ctx.save(); ctx.translate(p.x, p.y); ctx.scale(z, z * f); ctx.fillStyle = 'rgba(8,2,14,.7)';
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-8, -10, -20, -6); ctx.quadraticCurveTo(-14, -2, -16, 4); ctx.quadraticCurveTo(-8, 0, -4, 6); ctx.lineTo(0, 3); ctx.lineTo(4, 6); ctx.quadraticCurveTo(8, 0, 16, 4); ctx.quadraticCurveTo(14, -2, 20, -6); ctx.quadraticCurveTo(8, -10, 0, 0); ctx.fill(); ctx.restore();
+    } else if (k === 'noel') { ctx.fillStyle = 'rgba(255,255,255,' + (.18 + p.v * .3).toFixed(2) + ')'; ctx.beginPath(); ctx.arc(p.x, p.y, 1 + p.s * 2, 0, 6.283); ctx.fill(); }
+    else if (k === 'nouvelan') { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a * 2); ctx.globalAlpha = .45; ctx.fillStyle = p.c; ctx.fillRect(-4, -1.5, 8, 3); ctx.restore(); }
+    else if (k === 'poisson') {
+      if (p.fish) { ctx.globalAlpha = .3; ctx.font = (16 + p.s * 10 | 0) + "px 'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif"; ctx.fillText('🐟', p.x, p.y); ctx.globalAlpha = 1; }
+      else { ctx.strokeStyle = 'rgba(190,240,255,' + (.15 + p.v * .25).toFixed(2) + ')'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(p.x, p.y, 2 + p.s * 4, 0, 6.283); ctx.stroke(); }
+    }
+  };
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) { P.forEach(draw); return; }
+  let last = performance.now(), lastDraw = 0;
+  const frame = now => {
+    if (!cv.isConnected) return;
+    if (document.visibilityState !== 'visible') { last = now; sdRaf = requestAnimationFrame(frame); return; }
+    if (now - lastDraw < 33) { sdRaf = requestAnimationFrame(frame); return; } lastDraw = now;
+    const dt = Math.min(.05, (now - last) / 1000); last = now; ctx.clearRect(0, 0, W, H);
+    P.forEach((p, i) => {
+      p.a += dt * (1 + p.v);
+      p.x += (p.vx + ((k === 'noel' || k === 'nouvelan') ? Math.sin(p.a) * 12 : 0)) * dt;
+      p.y += (p.vy + (k === 'halloween' || p.fish ? Math.sin(p.a * 2) * 14 : 0)) * dt;
+      if (p.y > H + 30 || p.y < -40 || p.x > W + 40) P[i] = mk(false);
+      draw(P[i]);
+    });
+    sdRaf = requestAnimationFrame(frame);
+  };
+  sdRaf = requestAnimationFrame(frame);
+}
+function renderSeasonDeco(active) {
+  cancelAnimationFrame(sdRaf); if (sdResize) { window.removeEventListener('resize', sdResize); sdResize = null; }
+  let box = document.getElementById('seasonDeco');
+  if (!active) { if (box) box.remove(); return; }
+  if (!box) { box = document.createElement('div'); box.id = 'seasonDeco'; box.setAttribute('aria-hidden', 'true'); document.body.prepend(box); }
+  box.innerHTML = seasonDecoHtml(active.k);
+  const cv = document.createElement('canvas'); box.appendChild(cv);
+  seasonParticles(cv, active.k);
+}
+function renderSeasonPreview() {
+  let e = document.getElementById('seasonPrev');
+  if (!SEASON || !SEASON.preview) { if (e) e.remove(); return; }
+  const cfg = seasonCfg().find(x => x.k === SEASON.k) || { name: SEASON.k };
+  if (!e) { e = document.createElement('div'); e.id = 'seasonPrev'; e.className = 'season-prev'; document.body.appendChild(e); }
+  e.innerHTML = '<span>👁️ Aperçu ' + esc(cfg.name) + ' · visible que par toi</span><button type="button" id="spStop">Arrêter</button>';
+  $('#spStop').onclick = () => { LS.del('saisonPrev'); if (/[?&]saison=/.test(location.search)) try { history.replaceState(null, '', location.pathname + location.hash); } catch (er) {} seasonChanged(); };
+}
+function applySeason(neutral) {
+  const s = computeSeason(), before = SEASON && SEASON.k + (SEASON.preview ? 'p' : '');
+  SEASON_RAW = s; SEASON = !neutral && s && !s.optedOut ? s : null;
+  if (SEASON) document.documentElement.dataset.season = SEASON.k;
+  else delete document.documentElement.dataset.season;
+  const after = SEASON && SEASON.k + (SEASON.preview ? 'p' : '');
+  if (before !== after || (!document.getElementById('seasonDeco')) === !!SEASON) renderSeasonDeco(SEASON);
+  renderSeasonPreview();
+}
+function seasonChanged() {
+  if (typeof CARD_CACHE !== 'undefined') CARD_CACHE.clear();
+  if (typeof SMALL_CARDS !== 'undefined') SMALL_CARDS.clear();
+  if (typeof RECAP_CACHE !== 'undefined') RECAP_CACHE.clear();
+  applySeason(document.body.classList.contains('neutral'));
+  if (typeof render === 'function') render();
+}
+function aprilVictim() {
+  const me = suiviId(), list = roster().filter(p => p.id !== me);
+  if (!list.length) return player(me);
+  const d = seasonNow();
+  return list[(d.getFullYear() * 7 + d.getDate()) % list.length];
+}
+function seasonBarHtml() {
+  if (!SEASON) return '';
+  if (!SEASON.preview && LS.get('saisonBar', '') === SEASON.id) return '';
+  const cfg = seasonCfg().find(x => x.k === SEASON.k) || {}, fin = fmtMD(cfg.end || ''), dot = fin.endsWith('.') ? '' : '.';
+  let ic = cfg.ic || '✨', t = '', sub = '', go = '';
+  if (SEASON.k === 'halloween') { ic = '🎃'; t = 'Joyeux Halloween !'; sub = 'Cartes « Ultimate Scream » et terrain hanté jusqu\'au ' + fin + dot; }
+  else if (SEASON.k === 'noel') { ic = '🎄'; t = 'Joyeux Noël !'; sub = 'Cartes « Winter Wildcard » et terrain enneigé jusqu\'au ' + fin + dot; }
+  else if (SEASON.k === 'nouvelan') { ic = '🥂'; t = 'Bonne année ' + seasonYear() + ' !'; sub = 'Plein de buts, de passes décisives et de belles victoires cette année !'; }
+  else if (SEASON.k === 'poisson') {
+    const v = aprilVictim(); ic = '📰'; t = 'Mercato : ' + (v ? v.nom : 'un coéquipier') + ' signe au PSG !';
+    sub = 'Transfert record à 180 M€. Il ne jouera plus avec nous ce week-end…'; go = 'Lire ›';
+  }
+  return '<div class="seasonbar"><span class="sic" aria-hidden="true">' + ic + '</span><span style="flex:1;min-width:0"><b>' + esc(t) + '</b><small>' + esc(sub) + '</small></span>' +
+    (go ? '<button type="button" class="go" data-a="seasonBarGo">' + go + '</button>' : '<button type="button" class="x" data-a="seasonBarClose" aria-label="Masquer">✕</button>') + '</div>';
+}
+/* décors de saison dessinés dans le repère du terrain (w × h) — repris de FUT 5V5 */
+function paintPitchDeco(c, w, h, k) {
+  if (!k || (k !== 'halloween' && k !== 'noel' && k !== 'nouvelan')) return;
+  let a = (k.length * 13 + 1) | 0;
+  const rnd = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  c.save(); c.scale(w / 500, h / 640);
+  const H = 640;
+  if (k === 'halloween') {
+    const web = (x, y, r, rot, al) => {
+      c.save(); c.translate(x, y); c.rotate(rot); c.strokeStyle = 'rgba(255,255,255,' + al + ')'; c.lineWidth = 1.4;
+      const N = 7; for (let i = 0; i < N; i++) { const t = i / (N - 1) * Math.PI / 2; c.beginPath(); c.moveTo(0, 0); c.lineTo(Math.cos(t) * r, Math.sin(t) * r); c.stroke(); }
+      for (let rg = 1; rg <= 5; rg++) { const rr = r * rg / 5.4; c.beginPath(); for (let i = 0; i < N; i++) { const t = i / (N - 1) * Math.PI / 2, q = rr * (1 - .08 * Math.sin(i * 1.7 + rg)), px = Math.cos(t) * q, py = Math.sin(t) * q; if (!i) c.moveTo(px, py); else { const tp = (i - .5) / (N - 1) * Math.PI / 2; c.quadraticCurveTo(Math.cos(tp) * q * .86, Math.sin(tp) * q * .86, px, py); } } c.stroke(); }
+      c.restore();
+    };
+    web(0, 0, 115, 0, .6); web(500, 0, 95, Math.PI / 2, .5); web(0, H, 90, -Math.PI / 2, .45); web(500, H, 115, Math.PI, .55);
+    c.strokeStyle = 'rgba(255,255,255,.6)'; c.lineWidth = 1; c.beginPath(); c.moveTo(62, 36); c.lineTo(62, 84); c.stroke();
+    c.fillStyle = '#120814'; c.beginPath(); c.arc(62, 90, 7, 0, Math.PI * 2); c.fill();
+    const pumpkin = (x, y, r) => {
+      const g = c.createRadialGradient(x - r * .3, y - r * .3, 1, x, y, r); g.addColorStop(0, '#ffb35c'); g.addColorStop(1, '#c95a0c'); c.fillStyle = g;
+      c.beginPath(); c.ellipse(x, y, r * 1.15, r, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#2d5a1d'; c.fillRect(x - 2, y - r - 6, 4, 7);
+    };
+    pumpkin(466, H - 36, 15); pumpkin(36, H - 52, 11);
+    for (let i = 0; i < 8; i++) { c.fillStyle = 'rgba(181,108,255,' + (.08 + rnd() * .1).toFixed(2) + ')'; c.beginPath(); c.ellipse(rnd() * 500, rnd() < .5 ? 20 + rnd() * 50 : H - 65 + rnd() * 50, 60 + rnd() * 50, 14 + rnd() * 10, 0, 0, Math.PI * 2); c.fill(); }
+  } else if (k === 'noel') {
+    const v = c.createLinearGradient(0, 0, 0, H); v.addColorStop(0, 'rgba(220,240,255,.2)'); v.addColorStop(.5, 'rgba(220,240,255,.06)'); v.addColorStop(1, 'rgba(220,240,255,.2)'); c.fillStyle = v; c.fillRect(0, 0, 500, H);
+    const patch = (x, y, r) => { c.fillStyle = 'rgba(255,255,255,.85)'; c.beginPath(); for (let i = 0; i < 12; i++) { const al = i / 12 * Math.PI * 2, q = r * (.7 + rnd() * .45); i ? c.lineTo(x + Math.cos(al) * q * 1.4, y + Math.sin(al) * q * .7) : c.moveTo(x + Math.cos(al) * q * 1.4, y + Math.sin(al) * q * .7); } c.closePath(); c.fill(); };
+    patch(22, 26, 30); patch(478, 34, 24); patch(24, H - 28, 28); patch(474, H - 24, 22);
+    for (let i = 0; i < 50; i++) { c.fillStyle = 'rgba(255,255,255,' + (.35 + rnd() * .5).toFixed(2) + ')'; c.beginPath(); c.arc(rnd() * 500, rnd() * H, .8 + rnd() * 1.8, 0, Math.PI * 2); c.fill(); }
+  } else if (k === 'nouvelan') {
+    c.save(); c.globalAlpha = .2; c.fillStyle = '#fff3c4'; c.font = "italic 900 66px 'Barlow Condensed',sans-serif"; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(seasonYear()), 250, H / 2); c.restore();
+    const cols = ['#f5d77a', '#fff3c4', '#c9a2ff', '#ff8fb1', '#8fd0ff'];
+    for (let i = 0; i < 70; i++) { const x = rnd() * 500, y = rnd() * H; if (x > 65 && x < 435 && y > 60 && y < H - 60 && rnd() < .75) continue; c.save(); c.translate(x, y); c.rotate(rnd() * 6.28); c.fillStyle = cols[i % 5]; c.globalAlpha = .85; c.fillRect(-4, -1.5, 8, 3); c.restore(); }
+    const burst = (x, y, r, col) => { c.strokeStyle = col; c.lineWidth = 1.6; for (let i = 0; i < 14; i++) { const al = i / 14 * Math.PI * 2; c.beginPath(); c.moveTo(x + Math.cos(al) * r * .35, y + Math.sin(al) * r * .35); c.lineTo(x + Math.cos(al) * r, y + Math.sin(al) * r); c.stroke(); } };
+    burst(452, 56, 32, 'rgba(245,215,122,.85)'); burst(48, H - 56, 26, 'rgba(201,162,255,.8)');
+  }
+  c.restore();
+}
+window.DLL_SAISON = k => { window.DLL_SEASON_FORCE = k || null; seasonChanged(); };
+
+/* ---------- Annuler / Rétablir générique (repris de FUT 5V5) ---------- */
+function makeUndo(snap, restore) {
+  const u = [], r = []; let lastKey = null, lastT = 0;
+  return {
+    record(key) {
+      const now = Date.now(); if (key && key === lastKey && now - lastT < 800) { lastT = now; return; }
+      lastKey = key || null; lastT = now; u.push(snap()); if (u.length > 40) u.shift(); r.length = 0;
+    },
+    undo() { if (!u.length) return false; r.push(snap()); restore(u.pop()); lastKey = null; return true; },
+    redo() { if (!r.length) return false; u.push(snap()); restore(r.pop()); lastKey = null; return true; },
+    clear() { u.length = 0; r.length = 0; lastKey = null; },
+    get canUndo() { return u.length > 0; },
+    get canRedo() { return r.length > 0; }
+  };
 }
 
 /* ---------- accès aux données ---------- */
@@ -462,6 +699,34 @@ function bestTournament(sid) {
   eventsOf(sid).filter(e => e.type === 'tournoi').forEach(e => { const r = eventResult(e); if (r.rank != null && (!best || r.rank > best.r.rank)) best = { e, r }; });
   return best;
 }
+/* V4 : helpers statistiques sur données réelles (titulaire, gardien, duo décisif, buteurs groupés) */
+const isStarter = (m, pid) => !!(m && m.compo && m.compo.places && Object.values(m.compo.places).includes(pid));
+const isGkMatch = (m, pid) => !!(m && m.compo && m.compo.places && m.compo.places[0] === pid);
+function playerComplice(pid, sid) {
+  return memo('duo|' + sid + '|' + pid, () => {
+    const evs = sid === '*' ? rows('Rencontres').filter(e => DB.Saisons[e.saison] && TYPE_LBL[e.type]) : eventsOf(sid);
+    const map = {};
+    evs.forEach(e => matchesOf(e.id).filter(isDone).forEach(m => goalsOf(m.id).forEach(g => {
+      if (g.camp !== 'nous' || !g.buteur || !g.passeur || g.buteur === g.passeur) return;
+      if (g.buteur === pid && player(g.passeur)) { const o = map[g.passeur] || (map[g.passeur] = { id: g.passeur, total: 0, given: 0, received: 0 }); o.total++; o.received++; }
+      else if (g.passeur === pid && player(g.buteur)) { const o = map[g.buteur] || (map[g.buteur] = { id: g.buteur, total: 0, given: 0, received: 0 }); o.total++; o.given++; }
+    })));
+    const list = Object.values(map).sort((a, b) => b.total - a.total || b.given - a.given);
+    return list[0] && list[0].total >= 2 ? list[0] : null;
+  });
+}
+function groupScorers(mid, camp) {
+  const gs = goalsOf(mid).filter(g => g.camp === camp);
+  if (camp === 'eux') return gs.map(g => num(g.minute) + '\'');
+  const map = new Map();
+  gs.forEach(g => {
+    const k = g.special ? '_' + g.special : (g.buteur || '_inconnu');
+    const lbl = g.special === 'csc' ? 'CSC' : g.special === 'inconnu' || !g.buteur ? 'Buteur ?' : pname(g.buteur).split(' ')[0];
+    if (!map.has(k)) map.set(k, { lbl, mins: [] });
+    map.get(k).mins.push(num(g.minute) + '\'');
+  });
+  return Array.from(map.values()).map(x => x.lbl + ' ' + x.mins.join(', '));
+}
 
 /* ---------- textes ---------- */
 const TYPE_LBL = { amical: 'Amical', plateau: 'Plateau', tournoi: 'Tournoi' };
@@ -509,6 +774,9 @@ const ICON = {
   plus: '<svg viewBox="0 0 24 24" class="ic"><path d="M12 5v14M5 12h14"/></svg>',
   edit: '<svg viewBox="0 0 24 24" class="ic"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
   undo: '<svg viewBox="0 0 24 24" class="ic"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
+  redo: '<svg viewBox="0 0 24 24" class="ic"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.6" fill="#f5b400"/><g stroke="#f5b400" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M5.3 18.7L7 17M17 7l1.7-1.7"/></g></svg>',
+  moon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="#e9c76a"/></svg>',
   pause: '<svg viewBox="0 0 24 24" class="ic"><path d="M9 6v12M15 6v12"/></svg>',
   play: '<svg viewBox="0 0 24 24" class="ic"><path d="M8 5l11 7-11 7z"/></svg>',
   share: '<svg viewBox="0 0 24 24" class="ic"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>',
