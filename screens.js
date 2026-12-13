@@ -210,7 +210,7 @@ SCREENS.home = () => {
     '<div style="flex:1;min-width:0"><p class="lbl" style="color:rgba(255,255,255,.78)">' + (isParent() ? 'Mon fils' : 'Ma saison') + '</p>' +
     '<div class="cd" style="font-size:26px;line-height:1.05">' + esc(p.nom || '') + (p.numero ? ' · n°' + esc(p.numero) : '') + '</div>' +
     '<p style="margin:2px 0 0;font-size:13px;opacity:.85">' + esc(posteLbl(p.poste)) + '</p>' +
-    '<div class="hero-me-stats"><span>' + st.mj + ' MJ</span><span>' + IC_BALL + ' ' + st.b + '</span><span>' + IC_BOOT + ' ' + st.pd + '</span><span style="color:#6FF0A8">' + st.v + ' V</span></div>' +
+    '<div class="hero-me-stats"><span>' + st.mj + ' MJ</span><span>' + IC_BALL + ' ' + st.b + '</span><span>' + IC_BOOT + ' ' + st.pd + '</span><span title="G/A : buts + passes D" style="color:#FFE28A">' + IC_GA + ' ' + (st.b + st.pd) + ' G/A</span><span style="color:#6FF0A8">' + st.v + ' V</span></div>' +
     '<span class="hero-me-link">Voir sa fiche ›</span></div></button>' +
     (kids.length > 1 ? '<div class="kid-pills">' + kids.map(k => '<button type="button" class="' + (k === pid ? 'on' : '') + '" data-a="kidSwitch" data-id="' + k + '">' + esc(pname(k)) + '</button>').join('') + '</div>' : '') + '</div>';
   const nProp = isAdmin() ? rows('Propositions').filter(x => x.statut === 'attente').length : 0;
@@ -368,14 +368,18 @@ SCREENS.event = p => {
     h += '<button type="button" class="it' + (m.statut === 'en_cours' ? ' live' : '') + '" data-a="openMatch" data-id="' + m.id + '"><span class="bi" style="background:var(--s2);font-family:var(--cd);font-weight:800;color:var(--mu);width:32px;height:32px">' + (i + 1) + '</span><div class="grow"><div class="t1">vs ' + esc(m.adversaire) + '</div>' + (st || '<p class="mu scl">' + (scorers || '—') + '</p>') + '</div><span class="cd ' + (isDone(m) ? RCLS[result(m)] : '') + '" style="font-size:22px">' + s.p + '-' + s.c + tab + '</span></button>';
   });
   if (live) h += '<button type="button" class="btn2 dash" data-a="addMatch">' + ICON.plus + 'Ajouter un match</button>';
-  /* buteurs et passeurs */
+  /* buteurs et passeurs (triés par contribution totale G/A) */
   const tally = {};
   ms.forEach(m => goalsOf(m.id).forEach(g => { if (g.camp !== 'nous') return; if (g.buteur) (tally[g.buteur] = tally[g.buteur] || { b: 0, pd: 0 }).b++; if (g.passeur) (tally[g.passeur] = tally[g.passeur] || { b: 0, pd: 0 }).pd++; }));
-  const ks = Object.keys(tally).filter(k => player(k)).sort((a, b) => tally[b].b - tally[a].b || tally[b].pd - tally[a].pd);
+  const ks = Object.keys(tally).filter(k => player(k)).sort((a, b) => (tally[b].b + tally[b].pd) - (tally[a].b + tally[a].pd) || tally[b].b - tally[a].b || tally[b].pd - tally[a].pd || pname(a).localeCompare(pname(b)));
   if (ks.length) {
-    h += '<div class="card" style="gap:0"><div class="tbl"><div class="tr th"><span style="flex:1">Buteurs et passeurs</span><span class="c" title="Buts">' + IC_BALL + '</span><span class="c" title="Passes D">' + IC_BOOT + '</span></div>' +
-      ks.map(k => '<div class="tr"' + (k === pid ? ' style="background:var(--s2);border-radius:10px;margin:0 -8px;padding:0 8px"' : '') + '><span style="flex:1;font-weight:' + (k === pid ? 800 : 500) + (k === pid ? ';color:var(--c2)' : '') + '">' + esc(pname(k)) + '</span><span class="c">' + tally[k].b + '</span><span class="c">' + tally[k].pd + '</span></div>').join('') + '</div></div>';
+    h += '<div class="card" style="gap:0"><div class="tbl"><div class="tr th"><span style="flex:1">Buteurs et passeurs</span><span class="c" title="Buts">' + IC_BALL + '</span><span class="c" title="Passes D">' + IC_BOOT + '</span><span class="c" title="G/A (Buts + Passes D)">' + IC_GA + '</span></div>' +
+      ks.map(k => '<div class="tr"' + (k === pid ? ' style="background:var(--s2);border-radius:10px;margin:0 -8px;padding:0 8px"' : '') + '><span style="flex:1;font-weight:' + (k === pid ? 800 : 500) + (k === pid ? ';color:var(--c2)' : '') + '">' + esc(pname(k)) + '</span><span class="c">' + tally[k].b + '</span><span class="c">' + tally[k].pd + '</span><span class="c s-gold" style="color:var(--c2)">' + (tally[k].b + tally[k].pd) + '</span></div>').join('') + '</div></div>';
   }
+  if (done.length && typeof playEventHighlights === 'function') {
+    h += '<button type="button" class="hl-cta" data-a="playEventHl" data-id="' + e.id + '">🎬 Film du ' + TYPE_LBL[e.type].toLowerCase() + ' · faits marquants</button>';
+  }
+  if (done.length && typeof redacSectionHtml === 'function') h += redacSectionHtml(e, null);
   if (live) h += '<button type="button" class="btn" data-a="finishEvent">Terminer le ' + TYPE_LBL[e.type].toLowerCase() + '</button>';
   else if (e.type === 'tournoi') h += '<button type="button" class="btn2" data-a="distinctions">' + ICON.trophy + 'Classement final et distinctions</button>';
   if (live && done.length) h += '<p class="lbl">Compte rendu provisoire</p>' + recapPreview(e.id);
@@ -749,6 +753,7 @@ ACT.kickoff = () => {
   CSEL = null;
   commit([put('Matchs', { id: m.id, statut: 'en_cours', chrono: { start: Date.now(), off: 0, paused: null } })]);
   go('live', { mid: m.id }, { replace: true });
+  if (typeof fxKickoff === 'function') fxKickoff(DB.Matchs[m.id] || m);
 };
 ACT.shareCompo = (el, d) => {
   const m = DB.Matchs[d.id]; if (!m) return;
@@ -770,7 +775,7 @@ ACT.shareCompo = (el, d) => {
     season: SEASON ? SEASON.k : '',
     slots, bench
   });
-  const txt = '👕 Composition ' + [S.club, S.categorie].filter(Boolean).join(' ') + ' vs ' + (m.adversaire || e.titre || '') + (e.date ? ' (' + fdate(e.date, true) + ')' : '') + ' · Dans la Lucarne';
+  const txt = '👕 Composition ' + [S.club, S.categorie].filter(Boolean).join(' ') + ' vs ' + (m.adversaire || e.titre || '') + (e.date ? ' (' + fdate(e.date, true) + ')' : '');
   shareCanvas(cv, 'compo-' + String(m.adversaire || 'match').replace(/[^a-z0-9]+/gi, '-').toLowerCase(), txt, 'Composition');
 };
 
@@ -929,19 +934,20 @@ ACT.lPause = () => {
   if (c.paused) { c.off = (c.off || 0) + (Date.now() - c.paused); c.paused = null; } else c.paused = Date.now();
   saveChrono(m, c);
 };
-ACT.lHalf = () => { const m = DB.Matchs[cur().p.mid], c = chronoOf(m); c.h1 = elapsed(m); c.mt = true; c.paused = c.paused || Date.now(); saveChrono(m, c); toast('Mi-temps'); };
-ACT.l2nd = () => { const m = DB.Matchs[cur().p.mid], c = chronoOf(m); Object.assign(c, { half: 2, mt: false, start: Date.now(), off: 0, paused: null }); saveChrono(m, c); };
+ACT.lHalf = () => { const m = DB.Matchs[cur().p.mid], c = chronoOf(m); c.h1 = elapsed(m); c.mt = true; c.paused = c.paused || Date.now(); saveChrono(m, c); toast('Mi-temps'); if (typeof fxHalf === 'function') fxHalf(DB.Matchs[m.id] || m); };
+ACT.l2nd = () => { const m = DB.Matchs[cur().p.mid], c = chronoOf(m); Object.assign(c, { half: 2, mt: false, start: Date.now(), off: 0, paused: null }); saveChrono(m, c); if (typeof fx2nd === 'function') fx2nd(DB.Matchs[m.id] || m); };
 
 /* saisie d'un but en deux fenêtres : d'abord le buteur, puis le passeur (validation au toucher) */
 let GS = null;
 ACT.lGoal = (el, d) => {
-  const m = DB.Matchs[cur().p.mid], minute = isDone(m) ? 1 : curMinute(m);
+  const m = DB.Matchs[cur().p.mid], live = !isDone(m), minute = live ? curMinute(m) : 1;
   if (d.camp === 'eux') {
     const g = { id: uid('B'), match: m.id, camp: 'eux', minute, buteur: '', passeur: '', special: '', creeLe: nowIso() };
     commit([put('Buts', g)]); syncScore(m.id);
     livePush(m.id, { type: 'add', after: Object.assign({}, g) });
     render();
     try { navigator.vibrate && navigator.vibrate(80); } catch (e) {}
+    if (live && typeof fxGoal === 'function') { const sc = score(DB.Matchs[m.id] || m); fxGoal(DB.Matchs[m.id] || m, g, sc.p, sc.c); }
     toast('But ' + (m.adversaire || 'adverse') + ' · ' + minute + '\'', 'Annuler', () => ACT.lUndo());
     return;
   }
@@ -1003,23 +1009,25 @@ function saveGoal() {
   const g = { id: GS.gid || uid('B'), match: GS.mid, camp: GS.camp, minute: GS.minute, buteur: GS.camp === 'nous' ? GS.buteur : '', passeur: GS.camp === 'nous' ? GS.passeur : '', special: GS.camp === 'nous' ? GS.special : '' };
   if (!GS.gid) g.creeLe = nowIso();
   else if (before && before.creeLe) g.creeLe = before.creeLe;
-  const isNew = !GS.gid, mid = GS.mid;
+  const isNew = !GS.gid, mid = GS.mid, mm = DB.Matchs[mid], live = mm && !isDone(mm);
   commit([put('Buts', g)]); syncScore(mid);
   livePush(mid, isNew ? { type: 'add', after: Object.assign({}, g) } : { type: 'edit', before, after: Object.assign({}, g) });
   GS = null; closeSheet();
   if (isNew) {
     try { navigator.vibrate && navigator.vibrate([60, 40, 120]); } catch (e) {}
+    if (live && typeof fxGoal === 'function') { const sc = score(DB.Matchs[mid] || mm); fxGoal(DB.Matchs[mid] || mm, g, sc.p, sc.c); }
     toast('BUT ! ' + goalWho(g) + (g.passeur ? ' (passe de ' + pname(g.passeur) + ')' : ''), 'Annuler', () => ACT.lUndo());
   } else toast('But corrigé');
 }
 function syncScore(mid) { const m = DB.Matchs[mid]; if (!m) return; const s = score(m); commit([put('Matchs', { id: mid, butsPour: s.p, butsContre: s.c })]); }
 ACT.lUndo = () => {
-  const mid = cur().p.mid, H = liveHist(mid);
+  const mid = cur().p.mid, H = liveHist(mid), mm = DB.Matchs[mid], live = mm && !isDone(mm);
   if (H.u.length) {
     const it = H.u.pop();
     if (it.type === 'add') {
       commit([del('Buts', it.after.id)]); syncScore(mid);
       H.r.push(it); toast('But annulé');
+      if (live && typeof fxVar === 'function') fxVar(mm, it.after);
     } else if (it.type === 'del') {
       const oldId = it.before.id, fresh = Object.assign({}, it.before, { id: uid('B') });
       liveRemapId(mid, oldId, fresh.id); it.before.id = fresh.id;
@@ -1037,6 +1045,7 @@ ACT.lUndo = () => {
   const before = Object.assign({}, g);
   commit([del('Buts', g.id)]); syncScore(mid);
   H.r.push({ type: 'add', after: before });
+  if (live && typeof fxVar === 'function') fxVar(mm, before);
   toast('But annulé'); render();
 };
 ACT.lRedo = () => {
@@ -1080,6 +1089,7 @@ function endMatch(m, tab) {
   commit(ops);
   if (e.type === 'amical') go('match', { mid: m.id }, { replace: true });
   else backTo('event', { eid: e.id });
+  if (typeof fxEnd === 'function') fxEnd(DB.Matchs[m.id] || m);
 }
 /* revient à l'écran précédent s'il s'agit déjà de celui-là, sinon le remplace */
 function backTo(s, p) {
@@ -1089,7 +1099,7 @@ function backTo(s, p) {
 }
 ACT.lDone = () => back();
 
-/* ---------- détail d'un match (V4 : héro, onglets à icônes, graphique de Momentum, compo FUT) ---------- */
+/* ---------- détail d'un match (V4 : héro, onglets à icônes, graphique de Momentum, compo FUT, Highlights, La Rédac) ---------- */
 SCREENS.match = p => {
   const m = DB.Matchs[p.mid]; if (!m) return SCREENS.home({});
   const e = DB.Rencontres[m.rencontre] || {}, S = curSeason() || {}, gs = goalsOf(m.id), s = score(m);
@@ -1102,6 +1112,9 @@ SCREENS.match = p => {
   const r = result(m), tabTxt = m.tab && m.tab.nous != null ? ' · tirs au but ' + m.tab.nous + '-' + m.tab.eux : '';
   const rcls = RCLS[isKO(phaseBase(m.phase)) && s.p === s.c && m.tab ? (wonKO(m) ? 'V' : 'D') : r];
   h += '<p style="margin:2px 0 0;text-align:center;font-weight:800;font-size:15px" class="' + rcls + '">' + (done ? { V: 'Victoire', N: 'Match nul', D: 'Défaite' }[r] : m.statut === 'prevu' ? 'À jouer' : 'En cours') + esc(tabTxt) + '</p></div>';
+  if (done && typeof playMatchHighlights === 'function') {
+    h += '<button type="button" class="hl-cta" data-a="playMatchHl" data-id="' + m.id + '">🎬 Voir les highlights du match</button>';
+  }
   h += '<div class="seg" role="tablist"><button type="button" class="' + (t === 'tl' ? 'on' : '') + '" data-a="mTab" data-t="tl">📋 Déroulé</button><button type="button" class="' + (t === 'compo' ? 'on' : '') + '" data-a="mTab" data-t="compo">👕 Compo</button>' + (done ? '<button type="button" class="' + (t === 'recap' ? 'on' : '') + '" data-a="mTab" data-t="recap">🖼️ Compte rendu</button>' : '') + '</div>';
   if (t === 'tl') {
     if (gs.length) {
@@ -1116,6 +1129,7 @@ SCREENS.match = p => {
       else h += '<div class="tle"><div class="l">' + sc + '</div><span class="mn">' + num(g.minute) + '\'</span><div class="r"><div class="who" style="color:var(--tx2)">' + IC_BALL + ' But ' + esc(advAbbr(m.adversaire)) + '</div></div></div>';
     });
     h += '<div class="tle"><span class="mid">' + (done ? 'Fin du match · ' + s.p + '-' + s.c : m.statut === 'prevu' ? 'Match à jouer' : 'Match en cours') + '</span></div></div>';
+    if (done && typeof redacSectionHtml === 'function') h += redacSectionHtml(e, m);
   } else if (t === 'compo') {
     h += compoModeSeg();
     h += pitchHtml(m, false);

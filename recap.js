@@ -205,17 +205,65 @@
   /* matchs d'un plateau / tournoi : 1 colonne, ou 2 au-delà de 4 matchs ; hauteur max hMax ; renvoie le bas */
   function matchRows(x, R, px, py, w, rowH, hMax) {
     const ms = R.matches || [], cols = ms.length > 4 ? 2 : 1, rows = Math.ceil(ms.length / cols), gap = 8;
-    rowH = Math.min(rowH, (hMax - gap * (rows - 1)) / rows);
-    const k = Math.max(.6, rowH / 66), cw = cols === 2 ? (w - 16) / 2 : w;
+    const hasC = ms.some(m => m.contribs && m.contribs.length);
+    const wantH = cols === 2 && hasC ? Math.max(rowH, 68) : rowH;
+    rowH = Math.min(wantH, (hMax - gap * (rows - 1)) / rows);
+    const k = Math.max(.58, rowH / 66), cw = cols === 2 ? (w - 16) / 2 : w;
+    const drawContribs = (list, x0, x1, cy, ir, fs) => {
+      if (!list || !list.length || x1 - x0 < 55) return;
+      let cx = x0;
+      const gapP = Math.round(12 * k);
+      for (let idx = 0; idx < list.length; idx++) {
+        const it = list[idx];
+        x.font = '700 ' + fs + 'px ' + FS;
+        const nw = x.measureText(it.name).width;
+        const iw = iconsWidth(x, ir, it.b, it.pd);
+        const need = nw + 5 + iw;
+        if (cx + need > x1) {
+          const rest = list.length - idx;
+          const more = '+' + rest;
+          x.font = '700 ' + fs + 'px ' + FS;
+          if (cx + x.measureText(more).width <= x1) {
+            x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = 'rgba(255,255,255,.65)';
+            x.fillText(more, cx, cy + 1);
+          }
+          break;
+        }
+        x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = 'rgba(255,255,255,.88)';
+        x.font = '700 ' + fs + 'px ' + FS;
+        x.fillText(it.name, cx, cy + 1);
+        cx += nw + 5;
+        cx = iconCount(x, cx, cy, ir, it.b, it.pd, '#FFFFFF') + gapP - ir * .9;
+      }
+    };
     ms.forEach((m, i) => {
       const c = Math.floor(i / rows), r = i % rows, X = px + c * (cw + 16), y = py + r * (rowH + gap);
       x.fillStyle = 'rgba(255,255,255,.08)'; rr(x, X, y, cw, rowH, 14 * k); x.fill();
       x.fillStyle = RES_COL[m.res]; rr(x, X, y, 9, rowH, 4); x.fill();
       x.textAlign = 'left'; x.textBaseline = 'middle';
-      let tx = X + 24;
-      if (m.phase) { x.font = '800 ' + Math.round(22 * k) + 'px ' + FS; const pw = x.measureText(m.phase.toUpperCase()).width + 20 * k; x.fillStyle = 'rgba(255,255,255,.14)'; rr(x, tx, y + rowH / 2 - 16 * k, pw, 32 * k, 16 * k); x.fill(); x.fillStyle = '#FFFFFF'; x.fillText(m.phase.toUpperCase(), tx + 10 * k, y + rowH / 2 + 1); tx += pw + 12; }
-      x.fillStyle = '#FFFFFF'; fit(x, 'vs ' + m.opp, X + cw - tx - 110 * k, Math.round(32 * k), '700', FS); x.fillText('vs ' + m.opp, tx, y + rowH / 2 + 1);
-      x.textAlign = 'right'; x.fillStyle = RES_COL[m.res]; x.font = '900 ' + Math.round(44 * k) + 'px ' + F9; x.fillText(m.p + '-' + m.c + (m.tab ? '*' : ''), X + cw - 20, y + rowH / 2 + 3);
+      const scStr = m.p + '-' + m.c + (m.tab ? '*' : '');
+      const scFs = Math.round((cols === 2 ? 38 : 44) * k);
+      x.font = '900 ' + scFs + 'px ' + F9;
+      const scW = x.measureText(scStr).width;
+      const scRight = X + cw - 18, scLeft = scRight - scW - 14;
+      let tx = X + 22;
+      const cs = m.contribs || [];
+      if (cols === 1) {
+        const cy = y + rowH / 2;
+        if (m.phase) { x.font = '800 ' + Math.round(21 * k) + 'px ' + FS; const pw = x.measureText(m.phase.toUpperCase()).width + 18 * k; x.fillStyle = 'rgba(255,255,255,.14)'; rr(x, tx, cy - 15 * k, pw, 30 * k, 15 * k); x.fill(); x.fillStyle = '#FFFFFF'; x.fillText(m.phase.toUpperCase(), tx + 9 * k, cy + 1); tx += pw + 10; }
+        const oppMax = cs.length ? Math.min(265, Math.max(160, (scLeft - tx) * .42)) : (scLeft - tx);
+        x.fillStyle = '#FFFFFF'; fit(x, 'vs ' + m.opp, oppMax, Math.round(30 * k), '700', FS);
+        const oppW = Math.min(oppMax, x.measureText('vs ' + m.opp).width);
+        x.fillText('vs ' + m.opp, tx, cy + 1);
+        if (cs.length) drawContribs(cs, tx + oppW + 16, scLeft, cy, Math.max(9, Math.round(11.5 * k)), Math.max(16, Math.round(21 * k)));
+      } else {
+        const topY = cs.length ? y + rowH * .34 : y + rowH / 2;
+        if (m.phase) { x.font = '800 ' + Math.round(18 * k) + 'px ' + FS; const pw = x.measureText(m.phase.toUpperCase()).width + 14 * k; x.fillStyle = 'rgba(255,255,255,.14)'; rr(x, tx, topY - 12 * k, pw, 24 * k, 12 * k); x.fill(); x.fillStyle = '#FFFFFF'; x.fillText(m.phase.toUpperCase(), tx + 7 * k, topY + 1); tx += pw + 8; }
+        x.fillStyle = '#FFFFFF'; fit(x, 'vs ' + m.opp, scLeft - tx, Math.round(26 * k), '700', FS);
+        x.fillText('vs ' + m.opp, tx, topY + 1);
+        if (cs.length) drawContribs(cs, X + 22, scLeft, y + rowH * .73, Math.max(7.5, Math.round(9 * k)), Math.max(14, Math.round(17 * k)));
+      }
+      x.textAlign = 'right'; x.fillStyle = RES_COL[m.res]; x.font = '900 ' + scFs + 'px ' + F9; x.fillText(scStr, scRight, y + rowH / 2 + 2);
       x.textBaseline = 'alphabetic';
     });
     return py + rows * rowH + gap * (rows - 1);
@@ -432,7 +480,7 @@
     }
     /* 6 tuiles KPI (2 rangées de 3) */
     statTiles(x, [[F.st.mj, 'matchs'], [F.st.b, 'buts', F.club.c2], [F.st.pd, 'passes D', '#6FB3FF']], 674, 128);
-    statTiles(x, [[F.st.v, 'victoires', '#4CD08A'], [F.st.bm, 'but / match'], [F.st.b + F.st.pd, 'buts + passes', '#FFC46B']], 820, 128);
+    statTiles(x, [[F.st.v, 'victoires', '#4CD08A'], [F.st.bm, 'but / match'], [F.st.b + F.st.pd, 'G/A', '#FFC46B']], 820, 128);
     /* médaillons débloqués */
     const meds = (F.medals || []).slice(0, 6);
     if (meds.length) {

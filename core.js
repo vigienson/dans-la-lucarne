@@ -49,7 +49,7 @@ function wipeLocal() {
 const isParent = () => ME ? ME.role !== 'admin' : CODE.length === 64;
 const isAdmin = () => !isParent();
 /* actions permises en consultation (les autres sont cachées et bloquées ; le script refuse aussi) */
-const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'listFilter', 'listSeason', 'mTab', 'openEvent', 'openMatch', 'palSeason', 'palSort', 'palTSeason', 'palCat', 'shareImg', 'shareTxt', 'shareCompo', 'shareFiche', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'medOpen', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut', 'themeToggle', 'seasonOptOut', 'seasonBarClose', 'seasonBarGo', 'cView', 'sqView', 'sqPoste']);
+const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'listFilter', 'listSeason', 'mTab', 'openEvent', 'openMatch', 'palSeason', 'palSort', 'palTSeason', 'palCat', 'shareImg', 'shareTxt', 'shareCompo', 'shareFiche', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'medOpen', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut', 'themeToggle', 'seasonOptOut', 'seasonBarClose', 'seasonBarGo', 'cView', 'sqView', 'sqPoste', 'playMatchHl', 'playEventHl', 'redacOpen', 'redacShare']);
 const RO_SCREENS = new Set(['home', 'list', 'event', 'match', 'live', 'squad', 'fiche', 'palmares', 'settings', 'welcome', 'acces']);
 let SYNC = { busy: false, last: LS.get('lastSync', 0), error: '', sheetUrl: LS.get('sheetUrl', '') };
 
@@ -60,6 +60,7 @@ function rebuildDb() {
   DB = emptyDb();
   if (SERVER) TABLES.forEach(t => (SERVER[t] || []).forEach(r => { if (!gone(t, r.id)) DB[t][r.id] = r; }));
   OUTBOX.forEach(op => applyOp(op));
+  if (typeof dllLiveWatch === 'function') setTimeout(dllLiveWatch, 0);
 }
 function applyOp(op) {
   DBV++;
@@ -767,6 +768,7 @@ function confirmBox(title, text, okLbl, danger) {
 /* v1.3 : icônes ballon / chaussure reprises telles quelles de FUT 5V5, avec « ×N » quand il y en a plusieurs */
 const IC_BALL = '<svg class="icx" viewBox="0 0 40 40" aria-hidden="true"><defs><clipPath id="icBallClip"><circle cx="20" cy="20" r="16.92"/></clipPath></defs><circle cx="20" cy="20" r="18" fill="#fff" stroke="#1ed760" stroke-width="2.3"/><g clip-path="url(#icBallClip)" fill="#1ed760"><polygon points="20.00,13.52 26.16,18.00 23.81,25.24 16.19,25.24 13.84,18.00"/><polygon points="20.00,-3.04 25.14,0.69 23.17,6.73 16.83,6.73 14.86,0.69"/><polygon points="36.78,9.15 41.91,12.88 39.95,18.92 33.60,18.92 31.64,12.88"/><polygon points="30.37,28.87 35.50,32.60 33.54,38.64 27.19,38.64 25.23,32.60"/><polygon points="9.63,28.87 14.77,32.60 12.81,38.64 6.46,38.64 4.50,32.60"/><polygon points="3.22,9.15 8.36,12.88 6.40,18.92 0.05,18.92 -1.91,12.88"/></g></svg>';
 const IC_BOOT = '<svg class="icx" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.6" fill="#fff" stroke="rgba(0,0,0,.3)" stroke-width="1"/><g transform="translate(10 9.6) rotate(31) scale(.5)" fill="#1f8bff"><path d="M-11,-8L-5.5,-9.5Q-3.5,-4 2.5,-3.2Q10,-2.6 12.6,1.2Q13.6,4.2 10.8,4.6L-10,4.6Q-13.2,4 -12.6,-.5Z"/><rect x="-11" y="4.6" width="22.5" height="2"/><path d="M-9.2,6.5h2.6l-1.3,3.1zM-4.6,6.5h2.4l-1.2,3.1zM2.2,6.5h2.4l-1.2,3.1zM7.4,6.5h2.4l-1.2,3.1z"/></g></svg>';
+const IC_GA = '<svg class="icx" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="#fff" stroke="#f5b400" stroke-width="2.4"/><g transform="translate(14.5 24.5) rotate(-18) scale(.76)" fill="#1f8bff"><path d="M-11,-7L-5.5,-8.5Q-3.5,-3.5 2.5,-2.8Q9.5,-2.2 12,1.2Q12.8,4 10,4.4L-10,4.4Q-13,3.8 -12.4,-.5Z"/><rect x="-10.5" y="4.4" width="21" height="2"/><path d="M-8.5,6.3h2.6l-1.3,2.9zM-3.5,6.3h2.4l-1.2,2.9zM2.2,6.3h2.4l-1.2,2.9zM6.8,6.3h2.4l-1.2,2.9z"/></g><g transform="translate(27 13.5)"><circle r="7.5" fill="#fff" stroke="#1ed760" stroke-width="1.7"/><polygon points="0,-3.5 3.3,-1.1 2.1,2.8 -2.1,2.8 -3.3,-1.1" fill="#1ed760"/><path d="M0,-7.2v3.7M6.8,-2.2l-3.5,1.1M4.2,5.8l-2.1,-3M-4.2,5.8l2.1,-3M-6.8,-2.2l3.5,1.1" stroke="#1ed760" stroke-width="1.3"/></g><path d="M17.5 14.5l2.5-2M15.5 18.5l2-1.2" stroke="#f5b400" stroke-width="1.9" stroke-linecap="round"/></svg>';
 const icn = (svg, n) => n > 0 ? '<span class="icn">' + svg + (n > 1 ? '×' + n : '') + '</span>' : '';
 const icBP = (b, pd) => icn(IC_BALL, b) + icn(IC_BOOT, pd);
 const ICON = {
