@@ -32,6 +32,7 @@ function render() {
   clearInterval(LIVE_T);
   route();
   const c = cur();
+  applySeason(c.s === 'acces' || c.s === 'setup');
   const fn = SCREENS[c.s] || SCREENS.home;
   let r;
   try { r = fn(c.p || {}); } catch (e) { console.error(e); r = { html: '<div class="main"><div class="empty">Écran indisponible : ' + esc(e.message) + '</div><button class="btn2" data-a="home">Retour à l\'accueil</button></div>', tab: 'home' }; }
@@ -39,7 +40,7 @@ function render() {
   document.body.classList.toggle('ro', isParent());
   document.body.classList.toggle('notabs', !r.tab);
   applyTheme();
-  applySeason(!!r.neutral);
+  if (!!r.neutral !== (c.s === 'acces' || c.s === 'setup')) applySeason(!!r.neutral);
   $('#view').innerHTML = (r.neutral ? '' : netBanner()) + r.html;
   $$('#tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === r.tab));
   paintCards();
