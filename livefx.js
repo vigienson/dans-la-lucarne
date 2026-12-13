@@ -336,6 +336,9 @@ function stableHash(s) {
 
 /* Attribution d'un titre animé + texte Rédac unique (0 doublon dans la rencontre, 100 % positif) */
 function buildHighlightsAndRedac(e, singleMatch) {
+  return memo('redac|' + (e && e.id || '') + '|' + (singleMatch ? singleMatch.id : ''), () => buildHighlightsAndRedac_(e, singleMatch));
+}
+function buildHighlightsAndRedac_(e, singleMatch) {
   const { ms, list } = eventPlayerStats(e, singleMatch);
   if (!list.length) return [];
   const totalMs = ms.length || 1;

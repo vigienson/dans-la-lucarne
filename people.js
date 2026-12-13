@@ -18,7 +18,7 @@ function squadBodyHtml() {
   if (!filtering) {
     const R = all.filter(p => p.id !== pid);
     if (player(pid)) h += '<p class="lbl">' + (isParent() ? 'Mon fils' : 'Joueur suivi') + '</p><button type="button" class="hero-card" data-a="go" data-s="fiche" data-p=\'{"pid":"' + pid + '"}\'>' + cardCv(pid, .56, true) + '</button>';
-    h += '<div class="lbl-row"><p class="lbl">Coéquipiers (' + R.length + ')</p><button type="button" class="chip" data-a="addPlayer">' + ICON.plus + 'Ajouter</button></div>';
+    h += '<div class="lbl-row"><p class="lbl">' + (player(pid) ? 'Coéquipiers' : 'Effectif') + ' (' + R.length + ')</p><button type="button" class="chip" data-a="addPlayer">' + ICON.plus + 'Ajouter</button></div>';
     if (!R.length) h += '<div class="empty">Ajoute les coéquipiers pour les choisir dans les compositions.</div>';
     else h += '<div class="cards-grid">' + R.map(p => '<button type="button" data-a="go" data-s="fiche" data-p=\'{"pid":"' + p.id + '"}\'>' + cardCv(p.id, .29) + '</button>').join('') + '</div>';
   } else {
@@ -70,8 +70,11 @@ ACT.addPlayer = () => {
   };
 };
 ACT.editPlayer = () => {
-  const p = player(cur().p.pid), me = p.id === suiviId();
-  openSheet('<h2>Modifier la carte</h2>' + playerForm(p) + (me ? '' : '<button type="button" class="btn2" data-a="setSuivi">' + ICON.star.replace('<svg ', '<svg style="width:18px;height:18px;color:var(--c2)" ') + 'Choisir comme joueur suivi</button><button type="button" class="btn2 danger" id="pfDel">Retirer de l\'effectif de la saison</button>') + '<div class="row"><button type="button" class="btn2" data-a="sheetClose">Annuler</button><button type="button" class="btn" id="pfOk">Enregistrer</button></div>');
+  const p = player(cur().p.pid), me = p.id === reg('suivi'), adm = isAdmin();
+  openSheet('<h2>Modifier la carte</h2>' + playerForm(p) +
+    (adm && !me ? '<button type="button" class="btn2" data-a="setSuivi">' + ICON.star.replace('<svg ', '<svg style="width:18px;height:18px;color:var(--c2)" ') + 'Choisir comme joueur suivi</button>' : '') +
+    (me ? '' : '<button type="button" class="btn2 danger" id="pfDel">Retirer de l\'effectif de la saison</button>') +
+    '<div class="row"><button type="button" class="btn2" data-a="sheetClose">Annuler</button><button type="button" class="btn" id="pfOk">Enregistrer</button></div>');
   $('#pfOk').onclick = () => {
     const nom = $('#pfN').value.trim(); if (!nom) return toast('Le nom est vide.');
     commit([put('Joueurs', { id: p.id, nom, numero: $('#pfNum').value.trim(), poste: $('#pfP').value })]); closeSheet();
@@ -93,20 +96,20 @@ ACT.setSuivi = async () => {
 /* ---------- fiche joueur (V4 : 4 habillages de carte, forme récente, duo complice, médaillons, partage PNG) ---------- */
 SCREENS.fiche = p => {
   const pl = player(p.pid); if (!pl) return SCREENS.squad({});
-  const S = curSeason(), t = p.t || 'res', sid = p.sid || S.id, adm = isAdmin(), kids = isParent() ? myKids() : [];
+  const S = curSeason(), t = p.t || 'res', sid = p.sid || S.id, mgr = canManage(), adm = isAdmin(), kids = isParent() ? myKids() : [];
   const mine = kids.includes(pl.id);
   const rightBtns = '<div style="display:flex;gap:6px"><button type="button" class="ib" data-a="shareFiche" aria-label="Partager la fiche">' + ICON.share + '</button>' +
-    (adm ? '<button type="button" class="ib" data-a="editPlayer" aria-label="Modifier la carte">' + ICON.edit + '</button>' : '') + '</div>';
+    (mgr ? '<button type="button" class="ib" data-a="editPlayer" aria-label="Modifier la carte">' + ICON.edit + '</button>' : '') + '</div>';
   let h = topBar(pl.nom + (pl.numero ? ' · n°' + pl.numero : ''), posteLbl(pl.poste) + (mine ? ' · mon fils' : ''), { back: true, right: rightBtns });
   h += '<div class="main">';
   h += '<div style="align-self:center">' + cardCv(pl.id, .6, true) + '</div>';
-  if (adm) {
+  if (mgr) {
     h += '<div class="row"><button type="button" class="btn2" data-a="photoNew">' + ICON.cam + (pl.photo ? 'Changer la photo' : 'Ajouter une photo') + '</button>' + (pl.photo ? '<button type="button" class="btn2" data-a="photoEdit" style="flex:none;width:auto">Recadrer</button>' : '') + '</div>';
     const fond = ['or', 'forme', 'hof', 'marbre'].includes(pl.carte) ? pl.carte : (pl.id === reg('suivi') ? 'forme' : 'or');
     const fonds = [['or', 'Or'], ['forme', 'En forme'], ['hof', 'Bleu Roi'], ['marbre', 'Marbre']];
     h += '<div class="lbl-row"><p class="lbl">Habillage de la carte</p></div><div class="fonds4">' +
       fonds.map(([k, l]) => '<button type="button" class="fond-btn' + (fond === k ? ' on' : '') + '" data-a="setCarte" data-k="' + k + '"><i class="' + k + '"></i><span>' + l + '</span></button>').join('') + '</div>';
-    if (pl.id !== reg('suivi')) h += '<button type="button" class="btn2" data-a="setSuivi">' + ICON.star.replace('<svg ', '<svg style="width:18px;height:18px;color:var(--c2)" ') + 'Choisir comme joueur suivi</button>';
+    if (adm && pl.id !== reg('suivi')) h += '<button type="button" class="btn2" data-a="setSuivi">' + ICON.star.replace('<svg ', '<svg style="width:18px;height:18px;color:var(--c2)" ') + 'Choisir comme joueur suivi</button>';
   } else if (mine) {
     const wait = rows('Propositions').some(x => x.joueur === pl.id && x.statut === 'attente');
     h += '<button type="button" class="btn2" data-a="propPhoto">' + ICON.cam + 'Proposer une autre photo</button><p class="mu" style="text-align:center">' + (wait ? 'Photo envoyée : en attente de validation par l\'organisateur.' : 'L\'organisateur valide la photo avant qu\'elle n\'apparaisse sur la carte.') + '</p>';
@@ -136,65 +139,69 @@ const SI = {
   tournoi: '<svg viewBox="0 0 24 24" fill="none" stroke="#FFC46B" stroke-width="1.8" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0zM12 13v4M9.5 17h5v4h-5z"/></svg>'
 };
 const TYPE_COL = { amical: '#8FB4FF', plateau: '#4CD08A', tournoi: '#FFC46B' };
-/* matchs terminés d'un joueur, dans l'ordre chronologique (sid = saison ou '*') */
+/* matchs terminés d'un joueur, dans l'ordre chronologique (mémorisé par DBV) */
 function playedMatches(pid, sid) {
-  const evs = (sid === '*' ? rows('Rencontres').filter(e => DB.Saisons[e.saison] && TYPE_LBL[e.type]) : eventsOf(sid)).slice()
-    .sort((a, b) => String(a.date + (a.heure || '')).localeCompare(String(b.date + (b.heure || ''))) || String(a.creeLe).localeCompare(String(b.creeLe)));
-  const out = [];
-  evs.forEach(e => matchesOf(e.id).filter(isDone).sort((a, b) => num(a.ordre) - num(b.ordre)).forEach(m => { if (inMatch(m, pid)) out.push({ e, m, x: playerLine(m, pid) }); }));
-  return out;
+  return memo('pm|' + sid + '|' + pid, () => {
+    const evs = (sid === '*' ? rows('Rencontres').filter(e => DB.Saisons[e.saison] && TYPE_LBL[e.type]) : eventsOf(sid)).slice()
+      .sort((a, b) => String(a.date + (a.heure || '')).localeCompare(String(b.date + (b.heure || ''))) || String(a.creeLe).localeCompare(String(b.creeLe)));
+    const out = [];
+    evs.forEach(e => matchesOf(e.id).filter(isDone).sort((a, b) => num(a.ordre) - num(b.ordre)).forEach(m => { if (inMatch(m, pid)) out.push({ e, m, x: playerLine(m, pid) }); }));
+    return out;
+  });
 }
-/* V4 : médaillons d'exploits 100 % positifs et basés sur les vraies données */
+/* V4 : médaillons d'exploits 100 % positifs et basés sur les vraies données (mémorisé par DBV) */
 function medalsOf(pid, sid) {
-  const pm = playedMatches(pid, sid), st = stats(sid, pid), pl = player(pid) || {};
-  const unlocked = [], locked = [];
-  const add = (m, ok, tip) => { if (ok) unlocked.push(m); else if (tip) locked.push(Object.assign({}, m, { tip })); };
+  return memo('med|' + sid + '|' + pid + '|' + (pid === suiviId() ? '1' : '0'), () => {
+    const pm = playedMatches(pid, sid), st = stats(sid, pid), pl = player(pid) || {};
+    const unlocked = [], locked = [];
+    const add = (m, ok, tip) => { if (ok) unlocked.push(m); else if (tip) locked.push(Object.assign({}, m, { tip })); };
 
-  const wins = [];
-  new Set(pm.filter(r => r.e.type === 'tournoi').map(r => r.e)).forEach(e => { if (e.statut === 'termine' && eventResult(e).win) wins.push(e); });
-  add({ em: '🏆', t: wins.length > 1 ? 'Coupes gagnées' : 'Coupe gagnée', s: wins.map(e => e.titre).join(', '), tier: 'leg', badge: wins.length > 1 ? '×' + wins.length : '', ev: wins }, wins.length > 0, 'Remporter un tournoi avec l\'équipe');
+    const wins = [];
+    new Set(pm.filter(r => r.e.type === 'tournoi').map(r => r.e)).forEach(e => { if (e.statut === 'termine' && eventResult(e).win) wins.push(e); });
+    add({ em: '🏆', t: wins.length > 1 ? 'Coupes gagnées' : 'Coupe gagnée', s: wins.map(e => e.titre).join(', '), tier: 'leg', badge: wins.length > 1 ? '×' + wins.length : '', ev: wins }, wins.length > 0, 'Remporter un tournoi avec l\'équipe');
 
-  if (pid === suiviId()) {
-    const boots = [];
-    new Set(pm.filter(r => r.e.type === 'tournoi').map(r => r.e)).forEach(e => { if (String(e.distinctions || '').includes('buteur')) boots.push(e); });
-    if (boots.length) unlocked.push({ em: '🥇', t: 'Soulier d\'or', s: boots.map(e => e.titre).join(', '), tier: 'leg', badge: boots.length > 1 ? '×' + boots.length : '', ev: boots });
-  }
+    if (pid === suiviId()) {
+      const boots = [];
+      new Set(pm.filter(r => r.e.type === 'tournoi').map(r => r.e)).forEach(e => { if (String(e.distinctions || '').includes('buteur')) boots.push(e); });
+      if (boots.length) unlocked.push({ em: '🥇', t: 'Soulier d\'or', s: boots.map(e => e.titre).join(', '), tier: 'leg', badge: boots.length > 1 ? '×' + boots.length : '', ev: boots });
+    }
 
-  const quads = pm.filter(r => r.x.b >= 4);
-  const trips = pm.filter(r => r.x.b >= 3);
-  const doubs = pm.filter(r => r.x.b >= 2);
-  if (quads.length) unlocked.push({ em: '👑', t: 'Quadruplé', s: quads.length === 1 ? 'vs ' + (quads[0].m.adversaire || '?') : quads.length + ' matchs à 4+ buts', tier: 'leg', badge: quads.length > 1 ? '×' + quads.length : '', ms: quads });
-  if (trips.length) unlocked.push({ em: '⚡', t: 'Triplé', s: trips.length === 1 ? 'vs ' + (trips[0].m.adversaire || '?') : trips.length + ' matchs à 3+ buts', tier: 'leg', badge: trips.length > 1 ? '×' + trips.length : '', ms: trips });
-  add({ em: '🔥', t: 'Doublé', s: doubs.length === 1 ? 'vs ' + (doubs[0].m.adversaire || '?') : doubs.length + ' matchs à 2+ buts', tier: 'gold', badge: doubs.length > 1 ? '×' + doubs.length : '', ms: doubs }, doubs.length > 0, 'Marquer au moins 2 buts dans un même match');
+    const quads = pm.filter(r => r.x.b >= 4);
+    const trips = pm.filter(r => r.x.b >= 3);
+    const doubs = pm.filter(r => r.x.b >= 2);
+    if (quads.length) unlocked.push({ em: '👑', t: 'Quadruplé', s: quads.length === 1 ? 'vs ' + (quads[0].m.adversaire || '?') : quads.length + ' matchs à 4+ buts', tier: 'leg', badge: quads.length > 1 ? '×' + quads.length : '', ms: quads });
+    if (trips.length) unlocked.push({ em: '⚡', t: 'Triplé', s: trips.length === 1 ? 'vs ' + (trips[0].m.adversaire || '?') : trips.length + ' matchs à 3+ buts', tier: 'leg', badge: trips.length > 1 ? '×' + trips.length : '', ms: trips });
+    add({ em: '🔥', t: 'Doublé', s: doubs.length === 1 ? 'vs ' + (doubs[0].m.adversaire || '?') : doubs.length + ' matchs à 2+ buts', tier: 'gold', badge: doubs.length > 1 ? '×' + doubs.length : '', ms: doubs }, doubs.length > 0, 'Marquer au moins 2 buts dans un même match');
 
-  const dblP = pm.filter(r => r.x.pd >= 2);
-  if (dblP.length) unlocked.push({ em: '👟', t: 'Double passeur', s: dblP.length === 1 ? 'vs ' + (dblP[0].m.adversaire || '?') : dblP.length + ' matchs à 2+ passes D', tier: 'gold', badge: dblP.length > 1 ? '×' + dblP.length : '', ms: dblP });
+    const dblP = pm.filter(r => r.x.pd >= 2);
+    if (dblP.length) unlocked.push({ em: '👟', t: 'Double passeur', s: dblP.length === 1 ? 'vs ' + (dblP[0].m.adversaire || '?') : dblP.length + ' matchs à 2+ passes D', tier: 'gold', badge: dblP.length > 1 ? '×' + dblP.length : '', ms: dblP });
 
-  const comp = pm.filter(r => r.x.b >= 1 && r.x.pd >= 1);
-  add({ em: '🌟', t: 'Match complet', s: comp.length === 1 ? 'vs ' + (comp[0].m.adversaire || '?') : comp.length + ' fois buteur & passeur', tier: 'gold', badge: comp.length > 1 ? '×' + comp.length : '', ms: comp }, comp.length > 0, 'Réussir au moins 1 but et 1 passe décisive dans un même match');
+    const comp = pm.filter(r => r.x.b >= 1 && r.x.pd >= 1);
+    add({ em: '🌟', t: 'Match complet', s: comp.length === 1 ? 'vs ' + (comp[0].m.adversaire || '?') : comp.length + ' fois buteur & passeur', tier: 'gold', badge: comp.length > 1 ? '×' + comp.length : '', ms: comp }, comp.length > 0, 'Réussir au moins 1 but et 1 passe décisive dans un même match');
 
-  let run = [], top = [];
-  pm.forEach(r => { if (r.x.b > 0) { run.push(r); if (run.length > top.length) top = run.slice(); } else run = []; });
-  if (top.length >= 2) unlocked.push({ em: '📈', t: 'Série de buts', s: top.length + ' matchs de suite avec 1+ but', tier: top.length >= 3 ? 'leg' : 'gold', badge: top.length + '×', ms: top });
+    let run = [], top = [];
+    pm.forEach(r => { if (r.x.b > 0) { run.push(r); if (run.length > top.length) top = run.slice(); } else run = []; });
+    if (top.length >= 2) unlocked.push({ em: '📈', t: 'Série de buts', s: top.length + ' matchs de suite avec 1+ but', tier: top.length >= 3 ? 'leg' : 'gold', badge: top.length + '×', ms: top });
 
-  const cs = pm.filter(r => isGkMatch(r.m, pid) && score(r.m).c === 0);
-  if (cs.length || pl.poste === 'GB') add({ em: '🧤', t: 'Clean sheet', s: cs.length === 1 ? '0 but encaissé vs ' + (cs[0].m.adversaire || '?') : cs.length + ' matchs sans but encaissé', tier: 'gold', badge: cs.length > 1 ? '×' + cs.length : '', ms: cs }, cs.length > 0, 'Terminer un match au poste de gardien sans encaisser de but');
+    const cs = pm.filter(r => isGkMatch(r.m, pid) && score(r.m).c === 0);
+    if (cs.length || pl.poste === 'GB') add({ em: '🧤', t: 'Clean sheet', s: cs.length === 1 ? '0 but encaissé vs ' + (cs[0].m.adversaire || '?') : cs.length + ' matchs sans but encaissé', tier: 'gold', badge: cs.length > 1 ? '×' + cs.length : '', ms: cs }, cs.length > 0, 'Terminer un match au poste de gardien sans encaisser de but');
 
-  const firstB = pm.find(r => r.x.b > 0);
-  add({ em: '⚽', t: sid === '*' ? '1er but' : '1er but saison', s: firstB ? fdate(firstB.e.date) + ' vs ' + (firstB.m.adversaire || '?') : '', tier: 'up', ms: firstB ? [firstB] : [] }, !!firstB, 'Marquer son premier but');
+    const firstB = pm.find(r => r.x.b > 0);
+    add({ em: '⚽', t: sid === '*' ? '1er but' : '1er but saison', s: firstB ? fdate(firstB.e.date) + ' vs ' + (firstB.m.adversaire || '?') : '', tier: 'up', ms: firstB ? [firstB] : [] }, !!firstB, 'Marquer son premier but');
 
-  const firstP = pm.find(r => r.x.pd > 0);
-  add({ em: '🎯', t: '1er caviar', s: firstP ? fdate(firstP.e.date) + ' vs ' + (firstP.m.adversaire || '?') : '', tier: 'up', ms: firstP ? [firstP] : [] }, !!firstP, 'Délivrer sa première passe décisive');
+    const firstP = pm.find(r => r.x.pd > 0);
+    add({ em: '🎯', t: '1er caviar', s: firstP ? fdate(firstP.e.date) + ' vs ' + (firstP.m.adversaire || '?') : '', tier: 'up', ms: firstP ? [firstP] : [] }, !!firstP, 'Délivrer sa première passe décisive');
 
-  const palM = st.mj >= 50 ? [50, 'leg'] : st.mj >= 25 ? [25, 'gold'] : st.mj >= 10 ? [10, 'up'] : null;
-  if (palM) unlocked.push({ em: '🏟️', t: 'Fidèle au poste', s: st.mj + ' matchs disputés', tier: palM[1], badge: palM[0] + '+', ms: pm.slice(-10) });
-  else locked.push({ em: '🏟️', t: 'Fidèle au poste', s: st.mj + ' / 10 MJ', tip: 'Disputer 10 matchs (' + st.mj + '/10)' });
+    const palM = st.mj >= 50 ? [50, 'leg'] : st.mj >= 25 ? [25, 'gold'] : st.mj >= 10 ? [10, 'up'] : null;
+    if (palM) unlocked.push({ em: '🏟️', t: 'Fidèle au poste', s: st.mj + ' matchs disputés', tier: palM[1], badge: palM[0] + '+', ms: pm.slice(-10) });
+    else locked.push({ em: '🏟️', t: 'Fidèle au poste', s: st.mj + ' / 10 MJ', tip: 'Disputer 10 matchs (' + st.mj + '/10)' });
 
-  const palB = st.b >= 50 ? [50, 'leg'] : st.b >= 25 ? [25, 'gold'] : st.b >= 10 ? [10, 'up'] : null;
-  if (palB) unlocked.push({ em: '💎', t: 'Serial buteur', s: st.b + ' buts marqués', tier: palB[1], badge: palB[0] + '+', ms: pm.filter(r => r.x.b > 0).slice(-10) });
-  else if (st.b > 0) locked.push({ em: '💎', t: 'Serial buteur', s: st.b + ' / 10 buts', tip: 'Atteindre le cap des 10 buts (' + st.b + '/10)' });
+    const palB = st.b >= 50 ? [50, 'leg'] : st.b >= 25 ? [25, 'gold'] : st.b >= 10 ? [10, 'up'] : null;
+    if (palB) unlocked.push({ em: '💎', t: 'Serial buteur', s: st.b + ' buts marqués', tier: palB[1], badge: palB[0] + '+', ms: pm.filter(r => r.x.b > 0).slice(-10) });
+    else if (st.b > 0) locked.push({ em: '💎', t: 'Serial buteur', s: st.b + ' / 10 buts', tip: 'Atteindre le cap des 10 buts (' + st.b + '/10)' });
 
-  return { unlocked, locked: locked.slice(0, 3) };
+    return { unlocked, locked: locked.slice(0, 3) };
+  });
 }
 let EXPL = [];
 ACT.exploit = (el, d) => {
@@ -227,7 +234,7 @@ function resumeStats(pid, sid) {
   const last5 = pm.slice(-5);
   if (last5.length) {
     const lb = last5.reduce((a, r) => a + r.x.b, 0), lpd = last5.reduce((a, r) => a + r.x.pd, 0);
-    h += '<div class="card"><div class="lbl-row"><p class="lbl">Forme récente</p><span class="mu">' + plural(lb, 'but', 'buts') + ' · ' + plural(lpd, 'passe D', 'passes D') + '</span></div>' +
+    h += '<div class="card"><div class="lbl-row"><p class="lbl">Forme récente</p>' + bpIcons(lb, lpd) + '</div>' +
       '<div class="form-pills">' + last5.map(r => {
         const res = result(r.m), sc = score(r.m);
         return '<button type="button" class="fpill ' + res + '" data-a="openMatch" data-id="' + r.m.id + '" title="vs ' + esc(r.m.adversaire || '?') + '"><span>' + res + '</span><span style="opacity:.85">' + sc.p + '-' + sc.c + '</span>' + (r.x.b ? '<span>⚽' + (r.x.b > 1 ? r.x.b : '') + '</span>' : '') + (r.x.pd ? '<span>👟' + (r.x.pd > 1 ? r.x.pd : '') + '</span>' : '') + '</button>';
@@ -236,7 +243,7 @@ function resumeStats(pid, sid) {
   /* V4 : meilleur complice (duo décisif ≥ 2 combinaisons) */
   const duo = playerComplice(pid, sid);
   if (duo) {
-    h += '<button type="button" class="it" data-a="go" data-s="fiche" data-p=\'{"pid":"' + duo.id + '"}\'><span class="icb" style="background:rgba(var(--c2-rgb),.18);color:var(--c2);font-size:20px">🤝</span><div class="grow"><div class="lbl" style="margin-bottom:2px">Meilleur complice</div><div class="t1">' + esc(pname(duo.id)) + ' · ' + plural(duo.total, 'but ensemble', 'buts ensemble') + '</div><p class="mu">' + (duo.received ? duo.received + ' passe' + (duo.received > 1 ? 's' : '') + ' reçue' + (duo.received > 1 ? 's' : '') : '') + (duo.received && duo.given ? ' · ' : '') + (duo.given ? duo.given + ' passe' + (duo.given > 1 ? 's' : '') + ' donnée' + (duo.given > 1 ? 's' : '') : '') + '</p></div>' + ICON.chev + '</button>';
+    h += '<button type="button" class="it" data-a="go" data-s="fiche" data-p=\'{"pid":"' + duo.id + '"}\'><span class="icb" style="background:rgba(var(--c2-rgb),.18);color:var(--c2);font-size:20px">🤝</span><div class="grow"><div class="lbl" style="margin-bottom:2px">Meilleur complice</div><div class="t1">' + esc(pname(duo.id)) + ' · ' + plural(duo.total, 'but ensemble', 'buts ensemble') + '</div><p class="mu sci" style="gap:5px">' + IC_BOOT + ' ' + [duo.received ? duo.received + ' reçue' + (duo.received > 1 ? 's' : '') : '', duo.given ? duo.given + ' donnée' + (duo.given > 1 ? 's' : '') : ''].filter(Boolean).join(' · ') + '</p></div>' + ICON.chev + '</button>';
   }
   /* V4 : médaillons d'exploits */
   const M = medalsOf(pid, sid);
@@ -353,16 +360,11 @@ SCREENS.palmares = () => {
   const palSid = PAL.sid || cs;
   let h = topBar('Palmarès', ss.length + ' saison' + (ss.length > 1 ? 's' : '') + ' · ' + new Set(ss.map(s => s.club)).size + ' club' + (new Set(ss.map(s => s.club)).size > 1 ? 's' : ''));
   h += '<div class="main">';
-  ss.forEach(s => {
-    const t = stats(s.id), me = stats(s.id, pid), lg = imgData(s.logo), bt = bestTournament(s.id), on1 = onColor(s.couleur1 || '#2A4B71');
-    h += '<button type="button" class="season' + (s.id === cs ? ' cur' : '') + '" data-a="palSeason" data-id="' + s.id + '"><div class="sh" style="background:' + esc(s.couleur1) + ';color:' + on1 + '">' + (lg ? '<img src="' + lg + '" alt="">' : '') +
-      '<div style="flex:1;min-width:0"><div class="cd" style="font-size:19px">' + esc(s.libelle) + '</div><div style="font-size:13px;opacity:.86">' + esc([s.club, s.categorie].filter(Boolean).join(' · ')) + '</div></div>' +
-      (s.id === cs ? '<span style="background:' + esc(s.couleur2) + ';color:' + onColor(s.couleur2 || '#E5D52B') + ';border-radius:7px;padding:3px 8px;font-size:12px;font-weight:700">En cours</span>' : '<span style="font-size:12px;font-weight:700;opacity:.85">Archivée</span>') + '</div>' +
-      '<div class="sb"><div><b>' + t.mj + '</b><span>matchs</span></div><div><b>' + vndDash(t.v, t.n, t.d) + '</b><span>V-N-D</span></div><div><b class="bp"><span class="bpi">' + IC_BALL + '</span>' + me.b + '<span class="bpi">' + IC_BOOT + '</span>' + me.pd + '</b></div></div>' +
-      (bt ? '<div class="tr">' + ICON.trophy.replace('class="ic"', 'class="ic" style="width:16px;height:16px"') + esc(bt.r.txt + ' · ' + bt.e.titre) + '</div>' : '<div style="height:8px"></div>') + '</button>';
-  });
-  const car = stats('*', pid);
-  h += '<div class="card" style="flex-direction:row;align-items:center"><div style="flex:1"><div style="font-weight:700">Carrière de ' + esc(pname(pid)) + '</div><p class="mu">' + car.mj + ' matchs · ' + bpLine(car.b, car.pd) + '</p></div><button type="button" class="chip" data-a="go" data-s="fiche" data-p=\'{"pid":"' + pid + '","t":"det","sid":"*"}\'>Détail</button></div>';
+  ss.forEach(s => { h += seasonCardHtml(s); });
+  if (pid && player(pid)) {
+    const car = stats('*', pid);
+    h += '<div class="card" style="flex-direction:row;align-items:center"><div style="flex:1"><div style="font-weight:700">Carrière de ' + esc(pname(pid)) + '</div><p class="mu sci" style="gap:8px;margin-top:3px"><span>' + car.mj + ' matchs</span><span>·</span>' + bpIcons(car.b, car.pd, true) + '</p></div><button type="button" class="chip" data-a="go" data-s="fiche" data-p=\'{"pid":"' + esc(pid) + '","t":"det","sid":"*"}\'>Détail</button></div>';
+  }
   h += playersTable(PAL);
   /* V4.2 : encart Exploits d'un joueur (liste déroulante + stats, anneaux victoires, forme récente, complice & badges) */
   const idSet = new Set();
@@ -484,6 +486,7 @@ function bindDisplayToggles() {
 }
 SCREENS.settings = () => {
   if (isParent()) return parentSettings();
+  if (isCoach()) return coachSettings();
   const S = curSeason(), lg = imgData(S.logo), st = stats(S.id);
   let h = topBar('Réglages', 'Dans la Lucarne · version ' + VERSION_APP, { logo: false });
   h += '<div class="main">';
@@ -497,9 +500,9 @@ SCREENS.settings = () => {
     '<button type="button" class="btn2" data-a="diag">Tester la connexion</button>' +
     (SYNC.sheetUrl ? '<a class="btn2" href="' + esc(SYNC.sheetUrl) + '" target="_blank" rel="noopener">Ouvrir le Google Sheet</a>' : '') +
     '</div>';
-  /* V2 : parents et photos proposées */
-  const P = rows('Parents'), nProp = rows('Propositions').filter(x => x.statut === 'attente').length;
-  h += '<div class="card"><p class="lbl">Parents (consultation)</p><p class="mu">' + (P.length ? P.length + ' parent' + (P.length > 1 ? 's' : '') + ' · ' + P.filter(x => x.appareils > 0 && x.actif !== 'non').length + ' connecté' + (P.filter(x => x.appareils > 0).length > 1 ? 's' : '') : 'Invite les parents : chacun reçoit son propre lien, sans code à taper.') + '</p><button type="button" class="btn" data-a="go" data-s="parents">Gérer les parents</button>' +
+  /* V2/V4 : parents, coachs et photos proposées */
+  const P = rows('Parents'), nCoach = P.filter(x => x.admin === 'coach').length, nProp = rows('Propositions').filter(x => x.statut === 'attente').length;
+  h += '<div class="card"><p class="lbl">Accès · Parents & Coachs</p><p class="mu">' + (P.length ? P.length + ' accès' + (nCoach ? ' dont ' + nCoach + ' coach' + (nCoach > 1 ? 's' : '') : '') + ' · ' + P.filter(x => x.appareils > 0 && x.actif !== 'non').length + ' connecté' + (P.filter(x => x.appareils > 0).length > 1 ? 's' : '') : 'Invite les parents (consultation) et les coachs (gestion des matchs et de l\'effectif) par lien personnel.') + '</p><button type="button" class="btn" data-a="go" data-s="parents">Gérer les accès</button>' +
     (nProp ? '<button type="button" class="btn2" data-a="go" data-s="props" style="color:#FFC46B">' + nProp + ' photo' + (nProp > 1 ? 's proposées' : ' proposée') + ' à valider</button>' : '') + '</div>';
   h += '<div class="card"><p class="lbl">Ce téléphone</p><p class="mu">Connecté en administrateur' + (ME && ME.nom && ME.id ? ' (' + esc(ME.nom) + ')' : '') + '.</p><button type="button" class="btn2" data-a="accOut">Se déconnecter de ce téléphone</button></div>';
   h += '</div>';
@@ -507,7 +510,7 @@ SCREENS.settings = () => {
 };
 /* V4 : écran admin des 4 thèmes saisonniers (repris de FUT 5V5) */
 SCREENS.themes = () => {
-  if (isParent()) return parentSettings();
+  if (!isAdmin()) return isCoach() ? coachSettings() : parentSettings();
   const list = seasonCfg(), pv = LS.get('saisonPrev', ''), active = seasonAt(seasonNow());
   let h = topBar('Thèmes de saison', 'Habillages temporaires automatiques', { back: true });
   h += '<div class="main"><p class="mu">Chaque thème s\'active automatiquement aux dates choisies (format JJ/MM) pour toute l\'équipe. L\'aperçu n\'est visible que sur ton téléphone.</p>';
@@ -564,6 +567,23 @@ ACT.diag = async () => {
   openSheet('<h2>' + (ok ? 'Connexion OK' : 'Connexion impossible') + '</h2><div class="tbl">' + lines.map(l => '<div class="tr"><span class="mu" style="flex:1">' + esc(l[0]) + '</span><span style="font-weight:700;text-align:right;max-width:60%">' + esc(l[1]) + '</span></div>').join('') + '</div><button type="button" class="btn" data-a="sheetClose">Fermer</button>');
   if (ok && OUTBOX.length) flushSoon(50);
 };
+/* ---------- V4 : réglages d'un coach (pas d'accès club / saison / réglages app) ---------- */
+function coachSettings() {
+  const S = curSeason();
+  let h = topBar('Réglages', 'Dans la Lucarne · Vue Coach · v' + VERSION_APP, { logo: false });
+  h += '<div class="main">';
+  if (!isStandalone()) h += installCard(false);
+  h += displaySettingsCard(false);
+  h += '<div class="card"><div class="lbl-row"><p class="lbl">Accès Coach</p><span class="badge" style="background:var(--win);color:#08311A">Coach</span></div>' +
+    '<p class="mu">Connecté en tant que coach de <b>' + esc([S.club, S.categorie].filter(Boolean).join(' · ') || 'l\'équipe') + '</b>' + (ME && ME.nom ? ' (' + esc(ME.nom) + ')' : '') + '.</p>' +
+    '<p class="mu">Tu peux ajouter, modifier ou supprimer les rencontres et matchs, gérer les compositions, le direct et l\'effectif, et consulter tout le palmarès. Les réglages du club, des saisons et des accès restent réservés à l\'administrateur.</p></div>';
+  h += '<div class="card"><p class="lbl">Données</p><div class="row"><span id="syncDot" class="syncdot ' + syncState() + '"></span><div style="flex:1"><div style="font-weight:600">Synchronisation automatique</div><p class="mu" id="syncTxt">' + esc(syncText()) + '</p></div></div>' +
+    (REJECTED.length ? '<div style="background:#2A1416;border:1px solid #5A2A2A;border-radius:12px;padding:10px 12px"><b style="color:#FF8F86">' + REJECTED.length + ' modification(s) refusée(s)</b><p class="mu">' + esc(REJECTED[REJECTED.length - 1].err) + '</p><div class="row" style="margin-top:8px"><button type="button" class="btn2" data-a="rejRetry">Réessayer</button><button type="button" class="btn2" data-a="rejDrop">Ignorer</button></div></div>' : '') +
+    '<button type="button" class="btn2" data-a="diag">Tester la connexion</button></div>';
+  h += '<div class="card"><p class="lbl">Ce téléphone</p><button type="button" class="btn2" data-a="accOut">Se déconnecter de ce téléphone</button></div>';
+  h += '</div>';
+  return { html: h, tab: 'settings', after: bindDisplayToggles };
+}
 /* ---------- V2 : réglages d'un parent ---------- */
 function parentSettings() {
   const S = curSeason(), kids = myKids();
@@ -642,25 +662,42 @@ ACT.kidOk = () => {
 ACT.kidAdd = () => { const k = myKids(), id = cur().p.pid; if (k.length >= 2 || k.includes(id)) return; setKids(k.concat(id)); LS.set('kid', id); toast(pname(id) + ' ajouté : c\'est ton fils'); render(); };
 ACT.kidDel = async () => { const id = cur().p.pid; if (!await confirmBox('Ce n\'est pas ton fils ?', pname(id) + ' sera retiré de tes enfants.', 'Retirer')) { render(); return; } setKids(myKids().filter(x => x !== id)); render(); };
 
-/* ---------- V2 : parents (organisateur) ---------- */
+/* ---------- V2/V4 : accès parents & coachs (organisateur) ---------- */
 SCREENS.parents = () => {
   const P = rows('Parents').sort((a, b) => String(a.nom).localeCompare(b.nom));
-  let h = topBar('Parents', 'Accès en consultation · ' + P.length + ' parent' + (P.length > 1 ? 's' : ''), { back: true });
-  h += '<div class="main"><p class="mu">Chaque parent reçoit son propre lien : il voit tout mais ne peut rien modifier (sauf choisir son enfant et proposer une photo). Un lien marche sur 2 téléphones au maximum.</p>';
+  const nCoach = P.filter(x => x.admin === 'coach').length;
+  let h = topBar('Parents & Coachs', P.length + ' accès' + (nCoach ? ' · ' + nCoach + ' coach' + (nCoach > 1 ? 's' : '') : ''), { back: true });
+  h += '<div class="main"><p class="mu">Chaque personne reçoit son propre lien (2 téléphones max). <b>Parent</b> : consultation seule + son enfant. <b>Coach</b> : gestion des matchs et de l\'effectif, sans enfant à choisir ni réglages club/saison. <b>Admin</b> : contrôle total.</p>';
   P.forEach(x => {
     const kids = (x.enfants || []).map(pname).join(' et '), off = x.actif === 'non';
-    h += '<div class="card par' + (off ? ' off' : '') + '"><div class="lbl-row"><div><b style="font-size:17px">' + esc(x.nom) + '</b>' + (x.admin === 'oui' ? ' <span class="badge" style="background:var(--c2);color:var(--on2)">Admin</span>' : '') + '<p class="mu">' + (kids ? 'Parent de <b style="color:var(--c2)">' + esc(kids) + '</b>' : 'Enfant pas encore choisi') + '</p></div><span class="mu" style="font-weight:700;white-space:nowrap">' + (off ? 'Accès coupé' : x.lien ? (x.appareils || 0) + ' / 2 tél.' : 'Pas de lien') + '</span></div>' +
+    const role = x.admin === 'oui' ? 'oui' : x.admin === 'coach' ? 'coach' : 'non';
+    const badge = role === 'oui' ? ' <span class="badge" style="background:var(--c2);color:var(--on2)">Admin</span>' : role === 'coach' ? ' <span class="badge" style="background:var(--win);color:#08311A">Coach</span>' : '';
+    const sub = role === 'coach' ? 'Accès Coach · matchs & effectif' : (kids ? 'Parent de <b style="color:var(--c2)">' + esc(kids) + '</b>' : 'Enfant pas encore choisi');
+    h += '<div class="card par' + (off ? ' off' : '') + '"><div class="lbl-row"><div><b style="font-size:17px">' + esc(x.nom) + '</b>' + badge + '<p class="mu">' + sub + '</p></div><span class="mu" style="font-weight:700;white-space:nowrap">' + (off ? 'Accès coupé' : x.lien ? (x.appareils || 0) + ' / 2 tél.' : 'Pas de lien') + '</span></div>' +
       (off ? '<button type="button" class="btn2" data-a="pAcc" data-id="' + x.id + '" data-k="retablir">Rétablir (nouveau lien)</button>' :
         '<div class="row"><button type="button" class="btn wa" data-a="pSend" data-id="' + x.id + '">' + (x.lien ? 'Renvoyer son lien' : 'Envoyer son lien') + '</button><button type="button" class="btn2 danger" data-a="pAcc" data-id="' + x.id + '" data-k="couper" style="flex:none;width:auto">Couper</button></div>') +
-      '<div class="row"><button type="button" class="chip" data-a="pKids" data-id="' + x.id + '">Enfants</button><button type="button" class="chip" data-a="pAcc" data-id="' + x.id + '" data-k="nouveau">Nouveau lien</button><button type="button" class="chip" data-a="pAdm" data-id="' + x.id + '">' + (x.admin === 'oui' ? 'Retirer admin' : 'Administrateur') + '</button><button type="button" class="chip" data-a="pDel" data-id="' + x.id + '">' + ICON.trash + '</button></div></div>';
+      '<div class="row" style="flex-wrap:wrap">' +
+      '<button type="button" class="chip' + (role === 'non' ? ' on' : '') + '" data-a="pRole" data-id="' + x.id + '" data-r="non">Parent</button>' +
+      '<button type="button" class="chip' + (role === 'coach' ? ' on' : '') + '" data-a="pRole" data-id="' + x.id + '" data-r="coach">Coach</button>' +
+      '<button type="button" class="chip' + (role === 'oui' ? ' on' : '') + '" data-a="pRole" data-id="' + x.id + '" data-r="oui">Admin</button>' +
+      (role !== 'coach' ? '<button type="button" class="chip" data-a="pKids" data-id="' + x.id + '">Enfants</button>' : '') +
+      '<button type="button" class="chip" data-a="pAcc" data-id="' + x.id + '" data-k="nouveau">Nouveau lien</button>' +
+      '<button type="button" class="chip" data-a="pDel" data-id="' + x.id + '">' + ICON.trash + '</button></div></div>';
   });
-  h += '<button type="button" class="btn2 dash" data-a="pAdd">' + ICON.plus + 'Ajouter un parent</button></div>';
+  h += '<button type="button" class="btn2 dash" data-a="pAdd">' + ICON.plus + 'Ajouter un parent ou un coach</button></div>';
   return { html: h };
 };
 ACT.pAdd = () => {
-  openSheet('<h2>Nouveau parent</h2><div class="field"><label for="paN">Prénom</label><input id="paN" class="inp" autocomplete="off"></div><div class="row"><button type="button" class="btn2" data-a="sheetClose">Annuler</button><button type="button" class="btn" id="paOk">Ajouter</button></div>');
+  openSheet('<h2>Nouvel accès</h2><div class="field"><label for="paN">Prénom</label><input id="paN" class="inp" autocomplete="off"></div>' +
+    '<div class="field"><label for="paR">Rôle</label><select id="paR" class="inp"><option value="non">Parent (consultation)</option><option value="coach">Coach (matchs & effectif)</option><option value="oui">Administrateur (accès total)</option></select></div>' +
+    '<div class="row"><button type="button" class="btn2" data-a="sheetClose">Annuler</button><button type="button" class="btn" id="paOk">Ajouter</button></div>');
   $('#paN').focus();
-  $('#paOk').onclick = () => { const n = $('#paN').value.trim(); if (!n) return toast('Indique le prénom.'); commit([put('Parents', { id: uid('PA'), nom: n, actif: 'oui', admin: 'non', enfants: [], creeLe: nowIso() })]); closeSheet(); toast(n + ' ajouté : envoie-lui son lien'); };
+  $('#paOk').onclick = () => {
+    const n = $('#paN').value.trim(), r = ($('#paR') || {}).value || 'non';
+    if (!n) return toast('Indique le prénom.');
+    commit([put('Parents', { id: uid('PA'), nom: n, actif: 'oui', admin: r, enfants: [], creeLe: nowIso() })]);
+    closeSheet(); toast(n + ' ajouté : envoie-lui son lien');
+  };
 };
 async function parentApi(id, action) {
   if (OUTBOX.length) { await flush(); if (OUTBOX.length) await new Promise(r => setTimeout(r, 1500)); }
@@ -672,7 +709,10 @@ ACT.pSend = async (el, d) => {
   openSheet('<h2>Lien de ' + esc(x.nom) + '</h2><div class="card" style="align-items:center"><div class="spin"></div><p class="mu">Préparation du lien…</p></div>');
   let r; try { r = await parentApi(x.id, 'lien'); } catch (e) { closeSheet(); return toast(e.message); }
   const S = curSeason() || {};
-  const msg = 'Salut ' + x.nom + ' ! Voici ton accès à *Dans la Lucarne*, l\'appli des matchs de l\'équipe ' + (S.club || '') + ' ' + (S.categorie || '') + '.\nOuvre ce lien sur ton téléphone, puis appuie sur « Installer » :\n' + appUrl() + '#cle=' + r.jeton + '\n\nCe lien est personnel (il ne marche que sur 2 téléphones), ne le transfère pas.';
+  const isC = x.admin === 'coach';
+  const msg = 'Salut ' + x.nom + ' ! Voici ton accès' + (isC ? ' *Coach*' : '') + ' à *Dans la Lucarne*, l\'appli des matchs de l\'équipe ' + (S.club || '') + ' ' + (S.categorie || '') + '.' +
+    (isC ? '\nTu pourras gérer les rencontres, les matchs en direct, les compositions et l\'effectif, et consulter toutes les statistiques.' : '') +
+    '\nOuvre ce lien sur ton téléphone, puis appuie sur « Installer » :\n' + appUrl() + '#cle=' + r.jeton + '\n\nCe lien est personnel (il ne marche que sur 2 téléphones), ne le transfère pas.';
   openSheet('<h2>Lien de ' + esc(x.nom) + '</h2><div class="wa-msg">' + esc(msg).replace(/\n/g, '<br>') + '</div><a class="btn wa" href="https://wa.me/?text=' + encodeURIComponent(msg) + '" target="_blank" rel="noopener">Envoyer sur WhatsApp</a><button type="button" class="btn2" id="paCopy">Copier le message</button><button type="button" class="btn2" data-a="sheetClose">Fermer</button>');
   $('#paCopy').onclick = async () => { try { await navigator.clipboard.writeText(msg); toast('Message copié'); } catch (e) { toast('Copie impossible'); } };
 };
@@ -682,11 +722,16 @@ ACT.pAcc = async (el, d) => {
   if (!await confirmBox(txt[0], txt[1], txt[2], d.k === 'couper')) { render(); return; }
   try { await parentApi(x.id, d.k); toast(d.k === 'couper' ? 'Accès coupé' : 'Nouveau lien prêt : envoie-le'); flush(); } catch (e) { toast(e.message); }
 };
-ACT.pAdm = async (el, d) => {
-  const x = DB.Parents[d.id]; if (!x) return; const on = x.admin !== 'oui';
-  if (on && !await confirmBox(x.nom + ' administrateur ?', x.nom + ' pourra tout modifier comme toi (rencontres, buts, effectif, parents).', 'Oui, administrateur')) { render(); return; }
-  commit([put('Parents', { id: x.id, admin: on ? 'oui' : 'non' })]); render();
+ACT.pRole = async (el, d) => {
+  const x = DB.Parents[d.id]; if (!x) return;
+  const next = d.r === 'oui' ? 'oui' : d.r === 'coach' ? 'coach' : 'non';
+  const curR = x.admin === 'oui' ? 'oui' : x.admin === 'coach' ? 'coach' : 'non';
+  if (next === curR) return;
+  if (next === 'oui' && !await confirmBox(x.nom + ' administrateur ?', x.nom + ' pourra tout modifier comme toi (rencontres, buts, effectif, club, saisons, accès).', 'Oui, administrateur')) { render(); return; }
+  if (next === 'coach' && !await confirmBox(x.nom + ' en accès Coach ?', x.nom + ' pourra gérer les rencontres, matchs, compos et l\'effectif, sans toucher aux réglages du club ni des saisons.', 'Oui, passer en Coach')) { render(); return; }
+  commit([put('Parents', { id: x.id, admin: next })]); render();
 };
+ACT.pAdm = (el, d) => ACT.pRole(el, { id: d.id, r: (DB.Parents[d.id] || {}).admin === 'oui' ? 'non' : 'oui' });
 ACT.pDel = async (el, d) => {
   const x = DB.Parents[d.id]; if (!x) return;
   if (!await confirmBox('Supprimer ' + x.nom + ' ?', 'Son accès est coupé définitivement.', 'Supprimer', true)) { render(); return; }
@@ -1108,10 +1153,10 @@ function recapText(R) {
     else if (R.outcome === 'N') t = '🤝 Match nul ' + sc + ' contre ' + opp + '. ' + R.quote + (buts ? '\n⚽ ' + buts : '') + bestLine;
     else t = '💪 Défaite ' + sc + ' contre ' + opp + ', mais tête haute !' + (buts ? '\n⚽ ' + buts : '') + ' On remet ça !';
   } else if (R.outcome === 'champion') {
-    t = '🏆 VAINQUEURS ' + (R.tree ? 'de la ' + R.tree + ' au ' : 'du ') + R.title + ' !' + (R.place ? ' (' + R.place + ')' : '') + ' ' + R.stats.mj + ' matchs, ' + R.stats.v + ' victoires, ' + R.stats.bp + ' buts marqués, ' + R.stats.bc + ' encaissé' + (R.stats.bc > 1 ? 's' : '') + '.' + (teamLine ? '\n🔥 ' + teamLine : '') + '\nQuelle journée ! 🎉';
+    t = '🏆 VAINQUEURS ' + (R.tree ? 'de la ' + R.tree + ' au ' : 'du ') + R.title + ' !' + (R.place ? ' (' + R.place + ')' : '') + ' ' + R.stats.mj + ' matchs, ' + R.stats.v + ' victoires · ⚽ ' + R.stats.bp + ' marqués, ' + R.stats.bc + ' encaissé' + (R.stats.bc > 1 ? 's' : '') + '.' + (teamLine ? '\n🔥 ' + teamLine : '') + '\nQuelle journée ! 🎉';
   } else {
     const head = (R.headline === 'FINALISTE' ? '🥈 Finalistes ' + (R.tree ? 'de la ' + R.tree + ' au ' : 'du ') + R.title + ' !' : R.kind === 'tournoi' ? '🏟️ ' + R.title + ' : ' + R.headline.toLowerCase() + (R.tree ? ' (' + R.tree + ')' : '') : '📋 ' + R.title) + (R.place ? '\n🏅 Classement final : ' + R.place : '');
-    t = head + '\n' + R.stats.v + ' victoire' + (R.stats.v > 1 ? 's' : '') + ', ' + R.stats.n + ' nul' + (R.stats.n > 1 ? 's' : '') + ', ' + R.stats.d + ' défaite' + (R.stats.d > 1 ? 's' : '') + ' · ' + R.stats.bp + ' buts marqués, ' + R.stats.bc + ' encaissé' + (R.stats.bc > 1 ? 's' : '') + '.' + (teamLine ? '\n🔥 ' + teamLine : '');
+    t = head + '\n' + R.stats.v + ' victoire' + (R.stats.v > 1 ? 's' : '') + ', ' + R.stats.n + ' nul' + (R.stats.n > 1 ? 's' : '') + ', ' + R.stats.d + ' défaite' + (R.stats.d > 1 ? 's' : '') + ' · ⚽ ' + R.stats.bp + ' marqués, ' + R.stats.bc + ' encaissé' + (R.stats.bc > 1 ? 's' : '') + '.' + (teamLine ? '\n🔥 ' + teamLine : '');
   }
   const sig = [R.club.name, R.club.cat].filter(Boolean).join(' ');
   return t + (sig ? '\n— ' + sig : '');

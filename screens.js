@@ -26,6 +26,10 @@ function route() {
     if (curSeason() && !myKids().length && SYNC.first && cur().s === 'home') NAV = [{ s: 'welcome', p: {} }];
     return;
   }
+  if (isCoach()) {
+    if (ADMIN_ONLY_SCREENS.has(cur().s) || cur().s === 'welcome') NAV = [{ s: 'home', p: {} }];
+    return;
+  }
   if (!isConfigured() && cur().s !== 'setup') NAV = [{ s: 'setup', p: {} }];
 }
 function render() {
@@ -38,6 +42,7 @@ function render() {
   try { r = fn(c.p || {}); } catch (e) { console.error(e); r = { html: '<div class="main"><div class="empty">Écran indisponible : ' + esc(e.message) + '</div><button class="btn2" data-a="home">Retour à l\'accueil</button></div>', tab: 'home' }; }
   document.body.classList.toggle('neutral', !!r.neutral);
   document.body.classList.toggle('ro', isParent());
+  document.body.classList.toggle('coach', isCoach());
   document.body.classList.toggle('notabs', !r.tab);
   applyTheme();
   if (!!r.neutral !== (c.s === 'acces' || c.s === 'setup')) applySeason(!!r.neutral);
@@ -60,6 +65,7 @@ document.addEventListener('click', e => {
   const a = e.target.closest('[data-a]'); if (!a) return;
   if (isParent() && !RO_OK.has(a.dataset.a)) { e.preventDefault(); return; }   // consultation seule
   if (isParent() && a.dataset.a === 'go' && !RO_SCREENS.has(a.dataset.s)) { e.preventDefault(); return; }
+  if (isCoach() && (ADMIN_ONLY_ACT.has(a.dataset.a) || (a.dataset.a === 'go' && ADMIN_ONLY_SCREENS.has(a.dataset.s)))) { e.preventDefault(); return; }
   const f = ACT[a.dataset.a]; if (f) { e.preventDefault(); f(a, a.dataset); }
 });
 ACT.back = () => back();
@@ -109,7 +115,8 @@ function paintCards() {
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => paintCards());
 function paintPitchDecos() {
   $$('canvas.pitch-deco').forEach(cv => {
-    const k = cv.dataset.season || ''; if (!k) return;
+    const k = cv.dataset.season || ''; if (!k || cv._season === k) return;
+    cv._season = k;
     cv.width = 700; cv.height = 900;
     const x = cv.getContext('2d'); x.clearRect(0, 0, 700, 900);
     paintPitchDeco(x, 700, 900, k);
@@ -132,14 +139,14 @@ function topBar(title, sub, opt) {
 const typeBadge = t => '<span class="badge t-' + t + '">' + TYPE_LBL[t] + '</span>';
 const typeIcon = t => '<span class="bi t-' + t + '">' + ICON[t] + '</span>';
 function evItem(e) {
-  const r = eventResult(e), ms = matchesOf(e.id), pid = suiviId(), pl = eventPlayerLine(e, pid);
+  const r = eventResult(e), ms = matchesOf(e.id), pid = suiviId(), pl = pid ? eventPlayerLine(e, pid) : { b: 0, pd: 0 };
   const live = e.statut !== 'termine';
   const sub = fdate(e.date) + ' · à ' + (e.format || '8') + (e.type === 'amical' ? '' : ' · ' + ms.length + ' match' + (ms.length > 1 ? 's' : ''));
   const right = live ? '<span style="font-weight:700;font-size:13px;color:var(--c2)">En cours</span>' :
     r.big ? '<span class="cd ' + r.cls + '" style="font-size:20px">' + r.txt + '</span>' :
       r.v ? '<span class="cd" style="font-size:17px">' + vnd(r.v.V, r.v.N, r.v.D) + '</span>' :
         '<span style="font-weight:700;font-size:14px;color:var(--gold)">' + esc(r.txt + (r.place && !live ? ' · ' + rankTxt(r.place) + (r.total ? '/' + r.total : '') : '')) + '</span>';
-  const pls = pl.b || pl.pd ? '<span class="sci">' + esc(pname(pid)) + icBP(pl.b, pl.pd) + '</span>' : '';
+  const pls = pid && (pl.b || pl.pd) ? '<span class="sci">' + esc(pname(pid)) + icBP(pl.b, pl.pd) + '</span>' : '';
   return '<button type="button" class="it' + (live ? ' live' : '') + '" data-a="openEvent" data-id="' + e.id + '">' + typeIcon(e.type) +
     '<div class="grow"><div class="t1">' + esc(evTitle(e)) + '</div><p class="mu">' + esc(sub) + '</p></div><div class="res">' + right + (pls ? '<span class="mu">' + pls + '</span>' : '') + '</div></button>';
 }
@@ -156,6 +163,23 @@ ACT.openEvent = (el, d) => {
   go('event', { eid: e.id });
 };
 
+/* carte saison palmarès (partagée entre l'accueil Coach et l'onglet Palmarès) */
+function seasonCardHtml(s, opts) {
+  opts = opts || {};
+  const cs = reg('saison'), pid = opts.teamOnly ? '' : suiviId();
+  const t = stats(s.id), me = pid && player(pid) ? stats(s.id, pid) : null;
+  const lg = imgData(s.logo), bt = bestTournament(s.id), on1 = onColor(s.couleur1 || '#2A4B71');
+  const attrs = opts.toPalmares ? 'data-tab="palmares"' : 'data-a="palSeason" data-id="' + esc(s.id) + '"';
+  const rightStat = me
+    ? '<div><b class="bp"><span class="bpi">' + IC_BALL + '</span>' + me.b + '<span class="bpi">' + IC_BOOT + '</span>' + me.pd + '</b></div>'
+    : '<div><b class="bp"><span class="bpi">' + IC_BALL + '</span><span class="win">' + t.bp + '</span><span style="opacity:.45;font-size:15px">·</span><span class="loss">' + t.bc + '</span></b><span>marqués · enc.</span></div>';
+  return '<button type="button" class="season' + (s.id === cs ? ' cur' : '') + '" ' + attrs + '><div class="sh" style="background:' + esc(s.couleur1) + ';color:' + on1 + '">' + (lg ? '<img src="' + lg + '" alt="">' : '') +
+    '<div style="flex:1;min-width:0"><div class="cd" style="font-size:19px">' + esc(s.libelle) + '</div><div style="font-size:13px;opacity:.86">' + esc([s.club, s.categorie].filter(Boolean).join(' · ')) + '</div></div>' +
+    (s.id === cs ? '<span style="background:' + esc(s.couleur2) + ';color:' + onColor(s.couleur2 || '#E5D52B') + ';border-radius:7px;padding:3px 8px;font-size:12px;font-weight:700">En cours</span>' : '<span style="font-size:12px;font-weight:700;opacity:.85">Archivée</span>') + '</div>' +
+    '<div class="sb"><div><b>' + t.mj + '</b><span>matchs</span></div><div><b>' + vndDash(t.v, t.n, t.d) + '</b><span>V-N-D</span></div>' + rightStat + '</div>' +
+    (bt ? '<div class="tr">' + ICON.trophy.replace('class="ic"', 'class="ic" style="width:16px;height:16px"') + esc(bt.r.txt + ' · ' + bt.e.titre) + '</div>' : '<div style="height:8px"></div>') + '</button>';
+}
+
 /* ---------- accueil éditorial V4 ---------- */
 function liveHomeCard(e) {
   const ms = matchesOf(e.id), r = eventResult(e), lm = ms.find(m => m.statut === 'en_cours');
@@ -169,7 +193,7 @@ function liveHomeCard(e) {
   }
   const pm = ms[0], placed = pm && pm.compo ? Object.keys(pm.compo.places || {}).length : 0;
   const sub = [fdate(e.date, true), e.heure, LIEU_LBL[e.lieu], 'à ' + (e.format || 8)].filter(Boolean).join(' · ');
-  const detail = e.type === 'amical' ? (placed ? placed + ' titulaire' + (placed > 1 ? 's' : '') + ' en compo' : 'Composition à préparer') : ms.length + ' match' + (ms.length > 1 ? 's' : '') + (r.v ? ' · ' + r.txt : r.rank != null ? ' · ' + r.txt : '');
+  const detail = e.type === 'amical' ? (placed ? placed + ' joueur' + (placed > 1 ? 's' : '') + ' en compo' : 'Composition à préparer') : ms.length + ' match' + (ms.length > 1 ? 's' : '') + (r.v ? ' · ' + r.txt : r.rank != null ? ' · ' + r.txt : '');
   return '<button type="button" class="live-card" data-a="openEvent" data-id="' + e.id + '" style="text-align:left;color:inherit">' +
     '<div class="live-top"><span class="live-lbl" style="color:var(--c2)">' + (e.type === 'amical' ? 'Prochain match' : TYPE_LBL[e.type] + ' en cours') + '</span>' + typeBadge(e.type) + '</div>' +
     '<div class="cd" style="font-size:22px">' + esc(evTitle(e)) + '</div><p class="mu">' + esc(sub) + '</p>' +
@@ -199,20 +223,26 @@ function lastEventHero(e) {
 }
 SCREENS.home = () => {
   if (!curSeason()) return { html: '<div class="main" style="padding-top:120px;align-items:center;text-align:center"><div class="spin"></div><p class="mu">Connexion au Google Sheet…</p></div>', neutral: true };
-  const S = curSeason(), pid = suiviId(), p = player(pid) || {};
-  const st = stats(S.id, pid), kids = isParent() ? myKids() : [];
+  const S = curSeason(), pid = suiviId(), p = pid ? player(pid) : null;
+  const st = p ? stats(S.id, pid) : stats(S.id), kids = isParent() ? myKids() : [];
   const evs = eventsOf(S.id), live = evs.filter(e => e.statut !== 'termine');
-  let h = topBar(S.club || 'Mon club', [S.categorie, 'Saison ' + (S.libelle || '')].filter(Boolean).join(' · '), { home: true, right: themeToggleBtn() });
+  const subHead = [S.categorie, 'Saison ' + (S.libelle || ''), isCoach() ? 'Coach' : ''].filter(Boolean).join(' · ');
+  let h = topBar(S.club || 'Mon club', subHead, { home: true, right: themeToggleBtn() });
   h += '<div class="main">';
   h += seasonBarHtml();
-  h += '<div class="hero-me">' +
-    '<button type="button" class="hero-me-btn" data-a="go" data-s="fiche" data-p=\'{"pid":"' + esc(pid) + '"}\'>' + cardCv(pid, .23) +
-    '<div style="flex:1;min-width:0"><p class="lbl" style="color:rgba(255,255,255,.78)">' + (isParent() ? 'Mon fils' : 'Ma saison') + '</p>' +
-    '<div class="cd" style="font-size:26px;line-height:1.05">' + esc(p.nom || '') + (p.numero ? ' · n°' + esc(p.numero) : '') + '</div>' +
-    '<p style="margin:2px 0 0;font-size:13px;opacity:.85">' + esc(posteLbl(p.poste)) + '</p>' +
-    '<div class="hero-me-stats"><span>' + st.mj + ' MJ</span><span>' + IC_BALL + ' ' + st.b + '</span><span>' + IC_BOOT + ' ' + st.pd + '</span><span title="G/A : buts + passes D" style="color:#FFE28A">' + IC_GA + ' ' + (st.b + st.pd) + ' G/A</span><span style="color:#6FF0A8">' + st.v + ' V</span></div>' +
-    '<span class="hero-me-link">Voir sa fiche ›</span></div></button>' +
-    (kids.length > 1 ? '<div class="kid-pills">' + kids.map(k => '<button type="button" class="' + (k === pid ? 'on' : '') + '" data-a="kidSwitch" data-id="' + k + '">' + esc(pname(k)) + '</button>').join('') + '</div>' : '') + '</div>';
+  if (isCoach() || !p) {
+    /* Vue Coach (ou sans enfant suivi) : résumé du palmarès d'équipe en tête de l'accueil */
+    h += seasonCardHtml(S, { teamOnly: true, toPalmares: true });
+  } else {
+    h += '<div class="hero-me">' +
+      '<button type="button" class="hero-me-btn" data-a="go" data-s="fiche" data-p=\'{"pid":"' + esc(pid) + '"}\'>' + cardCv(pid, .23) +
+      '<div style="flex:1;min-width:0"><p class="lbl" style="color:rgba(255,255,255,.78)">' + (isParent() ? 'Mon fils' : 'Ma saison') + '</p>' +
+      '<div class="cd" style="font-size:26px;line-height:1.05">' + esc(p.nom || '') + (p.numero ? ' · n°' + esc(p.numero) : '') + '</div>' +
+      '<p style="margin:2px 0 0;font-size:13px;opacity:.85">' + esc(posteLbl(p.poste)) + '</p>' +
+      '<div class="hero-me-stats"><span>' + st.mj + ' MJ</span><span>' + IC_BALL + ' ' + st.b + '</span><span>' + IC_BOOT + ' ' + st.pd + '</span><span title="G/A : buts + passes D" style="color:#FFE28A">' + IC_GA + ' ' + (st.b + st.pd) + ' G/A</span><span style="color:#6FF0A8">' + st.v + ' V</span></div>' +
+      '<span class="hero-me-link">Voir sa fiche ›</span></div></button>' +
+      (kids.length > 1 ? '<div class="kid-pills">' + kids.map(k => '<button type="button" class="' + (k === pid ? 'on' : '') + '" data-a="kidSwitch" data-id="' + k + '">' + esc(pname(k)) + '</button>').join('') + '</div>' : '') + '</div>';
+  }
   const nProp = isAdmin() ? rows('Propositions').filter(x => x.statut === 'attente').length : 0;
   if (nProp) h += '<button type="button" class="card" data-a="go" data-s="props" style="flex-direction:row;align-items:center;background:#3A2A12;color:#FFC46B;border-color:#7A561F;font-weight:700">' + ICON.cam + '<span style="flex:1;text-align:left">' + nProp + ' photo' + (nProp > 1 ? 's proposées' : ' proposée') + ' par les parents</span><span>Voir ›</span></button>';
   live.forEach(e => { h += liveHomeCard(e); });
@@ -226,7 +256,11 @@ SCREENS.home = () => {
   } else if (!live.length) {
     h += '<div class="empty">Aucune rencontre pour l\'instant.' + (isParent() ? '' : '<br>Crée la première avec le bouton « Nouvelle rencontre ».') + '</div>';
   }
-  h += statBoard('Saison ' + (S.libelle || '') + ' de ' + (p.nom || ''), [['pitch', st.mj, plural(st.mj, 'match', 'matchs').replace(/^\d+ /, '')], ['ball', st.b, 'buts', 'var(--c2)'], ['boot', st.pd, 'passes D'], ['star', st.v, 'victoires', 'var(--win)']]);
+  if (isCoach() || !p) {
+    h += '<div class="lbl-row" style="margin-top:2px"><p class="lbl">Bilan de l\'équipe · ' + esc(S.libelle || '') + '</p><button type="button" class="chip" style="min-height:30px;padding:0 10px;font-size:12px" data-tab="palmares">Palmarès ›</button></div>' + summaryBoard(stats(S.id));
+  } else {
+    h += statBoard('Saison ' + (S.libelle || '') + ' de ' + (p.nom || ''), [['pitch', st.mj, plural(st.mj, 'match', 'matchs').replace(/^\d+ /, '')], ['ball', st.b, 'buts', 'var(--c2)'], ['boot', st.pd, 'passes D'], ['ga', st.b + st.pd, 'G/A', 'var(--c2)'], ['star', st.v, 'victoires', 'var(--win)']]);
+  }
   h += '</div>';
   return { html: h, tab: 'home' };
 };
@@ -234,14 +268,15 @@ SCREENS.home = () => {
 function summaryBoard(o) {
   return '<div class="sboard">' + '<div class="sgrid" style="grid-template-columns:repeat(3,minmax(0,1fr))">' +
     '<div class="si"><span class="sic">' + ICON.pitch + '</span><b>' + o.mj + '</b><span>match' + (o.mj > 1 ? 's' : '') + '</span></div>' +
-    '<div class="si"><span class="sic" style="color:var(--win)">' + ICON.ball + '</span><b style="color:var(--win)">' + o.bp + '</b><span>buts marqués</span></div>' +
-    '<div class="si"><span class="sic" style="color:var(--loss)">' + ICON.ball + '</span><b style="color:var(--loss)">' + o.bc + '</b><span>buts encaissés</span></div></div>' +
+    '<div class="si"><span class="sic">' + IC_BALL + '</span><b style="color:var(--win)">' + o.bp + '</b><span>marqués</span></div>' +
+    '<div class="si"><span class="sic" style="color:var(--loss)">' + ICON.ball + '</span><b style="color:var(--loss)">' + o.bc + '</b><span>encaissés</span></div></div>' +
     '<div class="vndrow"><div><b class="win">' + o.v + '</b><span>victoire' + (o.v > 1 ? 's' : '') + '</span></div><div><b class="draw">' + o.n + '</b><span>nul' + (o.n > 1 ? 's' : '') + '</span></div><div><b class="loss">' + o.d + '</b><span>défaite' + (o.d > 1 ? 's' : '') + '</span></div></div></div>';
 }
 /* tableau de statistiques avec icônes : items = [[icône, valeur, libellé, couleur], …] */
 function statBoard(title, items) {
+  const icOf = k => k === 'ball' ? IC_BALL : k === 'boot' ? IC_BOOT : k === 'ga' ? IC_GA : ICON[k];
   return '<div class="sboard">' + (title ? '<p class="lbl">' + esc(title) + '</p>' : '') + '<div class="sgrid" style="grid-template-columns:repeat(' + items.length + ',minmax(0,1fr))">' +
-    items.map(x => { const g = x[3] === 'var(--c2)' ? ' class="s-gold"' : ''; return '<div class="si"><span class="sic' + (x[3] === 'var(--c2)' ? ' s-gold' : '') + '"' + (x[3] ? ' style="color:' + x[3] + '"' : '') + '>' + ICON[x[0]] + '</span><b' + g + (x[3] ? ' style="color:' + x[3] + '"' : '') + '>' + x[1] + '</b><span>' + x[2] + '</span></div>'; }).join('') + '</div></div>';
+    items.map(x => { const g = x[3] === 'var(--c2)' ? ' class="s-gold"' : ''; return '<div class="si"><span class="sic' + (x[3] === 'var(--c2)' ? ' s-gold' : '') + '"' + (x[3] ? ' style="color:' + x[3] + '"' : '') + '>' + icOf(x[0]) + '</span><b' + g + (x[3] ? ' style="color:' + x[3] + '"' : '') + '>' + x[1] + '</b><span>' + x[2] + '</span></div>'; }).join('') + '</div></div>';
 }
 ACT.newPick = () => {
   openSheet('<h2>Nouvelle rencontre</h2><p class="mu">Quel type de rencontre ?</p><div class="pick3">' +

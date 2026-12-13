@@ -46,11 +46,17 @@ function wipeLocal() {
   CODE = m[1]; LS.set('code', CODE);
   try { history.replaceState(null, '', location.pathname); } catch (e) {}
 })();
-const isParent = () => ME ? ME.role !== 'admin' : CODE.length === 64;
-const isAdmin = () => !isParent();
-/* actions permises en consultation (les autres sont cachées et bloquées ; le script refuse aussi) */
+const userRole = () => ME && ME.role ? ME.role : (CODE.length === 64 ? 'parent' : 'admin');
+const isParent = () => userRole() === 'parent';
+const isCoach = () => userRole() === 'coach';
+const isAdmin = () => userRole() === 'admin';
+const canManage = () => isAdmin() || isCoach();
+/* actions permises en consultation parent (les autres sont cachées et bloquées ; le script refuse aussi) */
 const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'listFilter', 'listSeason', 'mTab', 'openEvent', 'openMatch', 'palSeason', 'palSort', 'palTSeason', 'palCat', 'shareImg', 'shareTxt', 'shareCompo', 'shareFiche', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'medOpen', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut', 'themeToggle', 'seasonOptOut', 'seasonBarClose', 'seasonBarGo', 'cView', 'sqView', 'sqPoste', 'playMatchHl', 'playEventHl', 'redacOpen', 'redacShare']);
 const RO_SCREENS = new Set(['home', 'list', 'event', 'match', 'live', 'squad', 'fiche', 'palmares', 'settings', 'welcome', 'acces']);
+/* écrans et actions réservés exclusivement à l'administrateur (refusés au Coach comme au Parent) */
+const ADMIN_ONLY_SCREENS = new Set(['setup', 'endSeason', 'parents', 'props', 'themes']);
+const ADMIN_ONLY_ACT = new Set(['setSuivi', 'pAdd', 'pSend', 'pAcc', 'pRole', 'pAdm', 'pDel', 'pKids', 'propOk', 'propNo', 'szPrev', 'szSave', 'szReset']);
 let SYNC = { busy: false, last: LS.get('lastSync', 0), error: '', sheetUrl: LS.get('sheetUrl', '') };
 
 function emptyDb() { const d = {}; TABLES.forEach(t => d[t] = {}); return d; }
@@ -180,9 +186,9 @@ async function flush() {
 let SERVER_STR = SERVER ? JSON.stringify(SERVER) : '';
 /* V2 : accès refusé par le script (code changé, lien coupé, lien déjà utilisé sur 2 téléphones) */
 function accessLost(code) {
-  const parent = isParent();
-  ACCESS_MSG = code === 'LIEN' ? 'lien' : code === 'BLOQUE' ? 'bloque' : parent ? 'coupe' : 'code';
-  if (parent || code === 'LIEN') wipeLocal();   // un parent coupé ne garde rien sur son téléphone
+  const linked = isParent() || isCoach();
+  ACCESS_MSG = code === 'LIEN' ? 'lien' : code === 'BLOQUE' ? 'bloque' : linked ? 'coupe' : 'code';
+  if (linked || code === 'LIEN') wipeLocal();   // un lien coupé ne garde rien sur son téléphone
   CODE = ''; LS.del('code');
   if (typeof NAV !== 'undefined') { NAV = [{ s: 'acces', p: {} }]; render(); }
 }
@@ -225,8 +231,8 @@ setInterval(() => { if (OUTBOX.length || SYNC.busy) refreshStatus(); }, 5000);
 let PULL_AT = Date.now();
 setInterval(() => {
   if (document.visibilityState !== 'visible' || !API_URL || !CODE || SYNC.busy) return;
-  /* V2 : pendant un match en direct, les téléphones qui regardent (parents) se mettent à jour toutes les 12 s */
-  const live = isParent() && rows('Matchs').some(m => m.statut === 'en_cours');
+  /* V2 : pendant un match en direct, les spectateurs (parents & coachs) se mettent à jour toutes les 12 s */
+  const live = (isParent() || isCoach()) && rows('Matchs').some(m => m.statut === 'en_cours');
   if (Date.now() - PULL_AT >= (live ? 12000 : 40000)) { PULL_AT = Date.now(); flush(); }
 }, 4000);
 document.addEventListener('visibilitychange', () => {
@@ -542,7 +548,7 @@ const rows = t => Object.values(DB[t]);
 const reg = k => (DB.Reglages[k] || {}).valeur || '';
 const curSeason = () => DB.Saisons[reg('saison')] || null;
 /* joueur suivi : Paul chez Thomas (réglage commun) ; chez un parent, son enfant (choisi sur ce téléphone s'il en a 2) */
-const suiviId = () => { if (isParent()) { const k = myKids(), c = LS.get('kid', ''); return k.includes(c) ? c : (k[0] || ''); } return reg('suivi'); };
+const suiviId = () => { if (isCoach()) return ''; if (isParent()) { const k = myKids(), c = LS.get('kid', ''); return k.includes(c) ? c : (k[0] || ''); } return reg('suivi'); };
 const player = id => DB.Joueurs[id] || null;
 const seasons = () => rows('Saisons').sort((a, b) => String(b.debut || '').localeCompare(String(a.debut || '')) || String(b.libelle).localeCompare(String(a.libelle)));
 /* index recalculés seulement quand les données changent */
@@ -580,8 +586,15 @@ const RCLS = { V: 'win', N: 'draw', D: 'loss' };
 const vnd = (v, n, d, sep) => '<span class="win">' + v + 'V</span>' + (sep || ' ') + '<span class="draw">' + n + 'N</span>' + (sep || ' ') + '<span class="loss">' + d + 'D</span>';
 const vndDash = (v, n, d) => '<span class="win">' + v + '</span>-<span class="draw">' + n + '</span>-<span class="loss">' + d + '</span>';
 const plural = (n, a, b) => n + ' ' + (n > 1 ? b : a);
-/* « 9 Buts - 2 Passes D » */
+/* « 9 Buts - 2 Passes D » + variante visuelle icônes ballon / chaussure / G/A */
 function bpLine(b, pd) { return plural(b, 'But', 'Buts') + ' - ' + plural(pd, 'Passe D', 'Passes D'); }
+function bpIcons(b, pd, withGa) {
+  return '<span class="sci" style="gap:6px">' +
+    '<span class="sci" title="Buts">' + IC_BALL + ' <b>' + b + '</b></span>' +
+    '<span class="sci" title="Passes décisives">' + IC_BOOT + ' <b>' + pd + '</b></span>' +
+    (withGa ? '<span class="sci" title="G/A (buts + passes D)" style="color:var(--c2)">' + IC_GA + ' <b>' + (b + pd) + '</b></span>' : '') +
+    '</span>';
+}
 const inMatch = (m, pid) => !!(m.compo && (m.compo.joueurs || []).includes(pid));
 
 const PHASES = ['Poule', '32e de finale', '16e de finale', '8e de finale', 'Quart de finale', 'Demi-finale', 'Match de classement', 'Finale'];
