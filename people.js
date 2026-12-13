@@ -219,11 +219,6 @@ function resumeStats(pid, sid) {
     '<div class="tile"><span class="ti" style="background:#173326">' + SI.star + '</span><b style="color:var(--win)">' + st.v + '</b><span>' + (st.v > 1 ? 'victoires' : 'victoire') + '</span></div>' +
     '<div class="tile"><span class="ti" style="background:#3A2A12">' + SI.target + '</span><b>' + (st.mj ? fr((st.b / st.mj).toFixed(1)) : '0') + '</b><span>but / match</span></div>' +
     '<div class="tile"><span class="ti big">' + IC_GA + '</span><b style="color:var(--c2)">' + (st.b + st.pd) + '</b><span>G/A</span></div></div>';
-  const withPlaces = pm.filter(r => r.m.compo && r.m.compo.places && Object.keys(r.m.compo.places).length);
-  if (withPlaces.length) {
-    const tits = withPlaces.filter(r => isStarter(r.m, pid)).length, banc = withPlaces.length - tits;
-    h += '<p class="mu" style="text-align:center;margin:-4px 0">Titulaire <b style="color:var(--tx)">' + tits + '</b> fois · Remplaçant <b style="color:var(--tx)">' + banc + '</b> fois</p>';
-  }
   h += '<div class="rings">' +
     ring(st.mj ? st.v / st.mj * 100 : 0, 'var(--win)', SI.star, (st.mj ? Math.round(st.v / st.mj * 100) : 0) + '%', 'victoires<br>quand il joue') +
     ring(st.bp ? st.b / st.bp * 100 : 0, 'var(--c2)', IC_BALL, (st.bp ? Math.round(st.b / st.bp * 100) : 0) + '%', 'des buts<br>de l\'équipe') +
@@ -261,18 +256,16 @@ function resumeStats(pid, sid) {
 ACT.shareFiche = () => {
   const p = cur().p, pl = player(p.pid); if (!pl) return;
   const S = curSeason() || {}, sid = p.sid || S.id;
-  const st = stats(sid, pl.id), pm = playedMatches(pl.id, sid), fr = n => String(n).replace('.', ',');
+  const st = stats(sid, pl.id), fr = n => String(n).replace('.', ',');
   const duo = playerComplice(pl.id, sid);
   const M = medalsOf(pl.id, sid);
-  const withPlaces = pm.filter(r => r.m.compo && r.m.compo.places && Object.keys(r.m.compo.places).length);
-  const tits = withPlaces.filter(r => isStarter(r.m, pl.id)).length;
   const cd = cardData(pl.id, true);
   const card = document.createElement('canvas');
   try { PFT_CARDS.drawCard(card, cd, 1.4); } catch (er) {}
   const scope = sid === '*' ? 'Carrière' : 'Saison ' + ((DB.Saisons[sid] || S).libelle || '');
   const F = {
     scope, name: pl.nom, numero: pl.numero, poste: posteLbl(pl.poste),
-    starts: withPlaces.length ? 'Titulaire ' + tits + ' fois · Banc ' + (withPlaces.length - tits) + ' fois' : '',
+    starts: st.mj ? 'Ratio GA : ' + fr(((st.b + st.pd) / st.mj).toFixed(2)) + ' · ' + Math.round(st.v / st.mj * 100) + '% de victoires' : '',
     duo: duo ? pname(duo.id) + ' (' + plural(duo.total, 'but ensemble', 'buts ensemble') + ')' : '',
     st: { mj: st.mj, b: st.b, pd: st.pd, v: st.v, bm: st.mj ? fr((st.b / st.mj).toFixed(1)) : '0' },
     card, medals: M.unlocked.slice(0, 6),
@@ -357,6 +350,7 @@ function photoEditor() {
 /* ---------- palmarès ---------- */
 SCREENS.palmares = () => {
   const ss = seasons(), pid = suiviId(), cs = reg('saison');
+  const palSid = PAL.sid || cs;
   let h = topBar('Palmarès', ss.length + ' saison' + (ss.length > 1 ? 's' : '') + ' · ' + new Set(ss.map(s => s.club)).size + ' club' + (new Set(ss.map(s => s.club)).size > 1 ? 's' : ''));
   h += '<div class="main">';
   ss.forEach(s => {
@@ -370,11 +364,41 @@ SCREENS.palmares = () => {
   const car = stats('*', pid);
   h += '<div class="card" style="flex-direction:row;align-items:center"><div style="flex:1"><div style="font-weight:700">Carrière de ' + esc(pname(pid)) + '</div><p class="mu">' + car.mj + ' matchs · ' + bpLine(car.b, car.pd) + '</p></div><button type="button" class="chip" data-a="go" data-s="fiche" data-p=\'{"pid":"' + pid + '","t":"det","sid":"*"}\'>Détail</button></div>';
   h += playersTable(PAL);
+  /* V4.2 : encart Exploits d'un joueur (liste déroulante + stats, anneaux victoires, forme récente, complice & badges) */
+  const idSet = new Set();
+  if (palSid === '*') ss.forEach(s => (s.effectif || []).forEach(x => idSet.add(x)));
+  else (DB.Saisons[palSid] && DB.Saisons[palSid].effectif || []).forEach(x => idSet.add(x));
+  const pIds = Array.from(idSet).filter(player).sort((a, b) => {
+    if (a === pid) return -1; if (b === pid) return 1;
+    const sa = stats(palSid, a), sb = stats(palSid, b);
+    return (sb.mj - sa.mj) || ((sb.b + sb.pd) - (sa.b + sa.pd)) || String(pname(a)).localeCompare(pname(b));
+  });
+  const selPid = (PAL.pid && pIds.includes(PAL.pid)) ? PAL.pid : (pIds[0] || '');
+  if (selPid) {
+    const scopeLbl = palSid === '*' ? 'Carrière' : ((DB.Saisons[palSid] || curSeason() || {}).libelle || 'Saison');
+    h += '<div class="lbl-row" style="margin-top:10px"><p class="lbl">🏆 Exploits</p><span class="mu">' + esc(scopeLbl) + '</span></div>';
+    h += '<div class="card" id="palExplBox" style="gap:10px"><div style="display:flex;align-items:center;gap:8px">' +
+      '<select id="palExplSel" class="inp" aria-label="Choisir un joueur" style="flex:1;padding-right:34px;font-weight:700">' +
+      pIds.map(id => {
+        const pl = player(id);
+        return '<option value="' + esc(id) + '"' + (id === selPid ? ' selected' : '') + '>' + esc(pl.nom + (pl.numero ? ' · n°' + pl.numero : '') + (pl.poste ? ' (' + posteLbl(pl.poste) + ')' : '')) + '</option>';
+      }).join('') +
+      '</select>' +
+      '<button type="button" class="chip" style="white-space:nowrap" data-a="go" data-s="fiche" data-p=\'{"pid":"' + esc(selPid) + '","sid":"' + esc(palSid) + '"}\'>Fiche ›</button>' +
+      '</div></div>';
+    h += resumeStats(selPid, palSid);
+  }
   h += '</div>';
-  return { html: h, tab: 'palmares' };
+  return {
+    html: h, tab: 'palmares',
+    after() {
+      const sel = $('#palExplSel');
+      if (sel) sel.onchange = () => { PAL.pid = sel.value; render(); };
+    }
+  };
 };
 /* tableau des joueurs, triable en touchant l'en-tête d'une colonne */
-const PAL = { sid: '', k: 'mj', dir: -1, cat: 'gen' };
+const PAL = { sid: '', k: 'mj', dir: -1, cat: 'gen', pid: '' };
 const PCOLS_ALL = {
   mj: ['mj', 'MJ', 'Matchs joués'],
   b: ['b', 'Buts', 'Buts marqués'],
