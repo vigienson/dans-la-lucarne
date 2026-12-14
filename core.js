@@ -1,6 +1,6 @@
 /* Dans la Lucarne : données, synchronisation avec le Google Sheet, outils communs */
 'use strict';
-const VERSION_APP = '4.5';
+const VERSION_APP = '4.6';
 const API_URL = ((window.PFT_CONFIG || {}).apiUrl || '').trim();
 const TABLES = ['Reglages', 'Saisons', 'Joueurs', 'Rencontres', 'Matchs', 'Buts', 'Images', 'Parents', 'Propositions'];
 
@@ -723,9 +723,122 @@ function bestTournament(sid) {
   eventsOf(sid).filter(e => e.type === 'tournoi').forEach(e => { const r = eventResult(e); if (r.rank != null && (!best || r.rank > best.r.rank)) best = { e, r }; });
   return best;
 }
-/* V4 : helpers statistiques sur données réelles (titulaire, gardien, duo décisif, buteurs groupés) */
-const isStarter = (m, pid) => !!(m && m.compo && m.compo.places && Object.values(m.compo.places).includes(pid));
-const isGkMatch = (m, pid) => !!(m && m.compo && m.compo.places && m.compo.places[0] === pid);
+/* V4 / V4.6 : helpers statistiques & composition en direct (rotations, remplaçants, gardiens, postes) */
+const FORM_SLOTS = {
+  '5': ['GB', 'DEF', 'MIL', 'MIL', 'ATT'],
+  '8': ['GB', 'DEF', 'DEF', 'DEF', 'MIL', 'MIL', 'MIL', 'ATT'],
+  '11': ['GB', 'DEF', 'DEF', 'DEF', 'DEF', 'MIL', 'MIL', 'MIL', 'MIL', 'ATT', 'ATT']
+};
+function compoHistOf(m) {
+  const c = (m && m.compo) || {};
+  if (Array.isArray(c.hist) && c.hist.length) return c.hist.slice().sort((a, b) => num(a.min) - num(b.min));
+  return [{ min: 0, places: Object.assign({}, c.places || {}) }];
+}
+function compoAt(m, minute) {
+  const hist = compoHistOf(m), t = num(minute);
+  let cur = hist[0] ? (hist[0].places || {}) : {};
+  for (let i = 0; i < hist.length; i++) {
+    if (num(hist[i].min) <= t) cur = hist[i].places || {};
+    else break;
+  }
+  return cur;
+}
+function gkAtMinute(m, minute) { return compoAt(m, minute)[0] || ''; }
+function matchDurationMin(m) {
+  const e = DB.Rencontres[(m && m.rencontre) || ''] || {};
+  const x = /^(\d)x(\d*)$/.exec(String(e.mitemps || ''));
+  const cfgMin = x && x[2] ? (+x[1] || 2) * (+x[2]) : 0;
+  const gs = goalsOf(m.id), lastG = gs.reduce((a, g) => Math.max(a, num(g.minute)), 0);
+  const hist = compoHistOf(m), lastH = hist.reduce((a, h) => Math.max(a, num(h.min)), 0);
+  const c = (m && m.chrono) || {};
+  let elMin = 0;
+  if (c.start) {
+    const end = c.end || c.paused || Date.now();
+    const h2 = c.half === 2 ? (x && x[2] ? (+x[2]) * 60000 : (c.h1 || 0)) : 0;
+    elMin = Math.round((h2 + Math.max(0, end - c.start - (c.off || 0))) / 60000);
+  }
+  return Math.max(cfgMin || 0, lastG, lastH + 1, elMin, 10);
+}
+/* Passages au goal dans un match : minutes, buts encaissés pendant le passage, clean sheet (0 encaissé, sans durée minimale) */
+function matchGkPassages(m) {
+  const hist = compoHistOf(m), dur = matchDurationMin(m), gs = goalsOf(m.id).filter(g => g.camp === 'eux');
+  const byPid = {};
+  for (let i = 0; i < hist.length; i++) {
+    const gk = (hist[i].places || {})[0];
+    if (!gk || !player(gk)) continue;
+    const t0 = num(hist[i].min);
+    const t1 = i + 1 < hist.length ? Math.max(t0, num(hist[i + 1].min)) : Math.max(t0, dur);
+    if (!byPid[gk]) byPid[gk] = { pid: gk, mins: 0, ga: 0, intervals: [] };
+    byPid[gk].mins += Math.max(0, t1 - t0);
+    byPid[gk].intervals.push([t0, t1, i === 0, i === hist.length - 1]);
+  }
+  gs.forEach(g => {
+    const gm = num(g.minute);
+    const gk = gkAtMinute(m, gm);
+    if (gk && byPid[gk]) byPid[gk].ga++;
+  });
+  Object.values(byPid).forEach(o => { o.cs = o.ga === 0; });
+  return byPid;
+}
+function gkStats(sid, pid) {
+  return memo('gks|' + sid + '|' + pid, () => {
+    const evs = sid === '*' ? rows('Rencontres').filter(e => DB.Saisons[e.saison] && TYPE_LBL[e.type]) : eventsOf(sid);
+    const o = { gm: 0, min: 0, ga: 0, cs: 0, csMatches: [] };
+    evs.forEach(e => matchesOf(e.id).filter(isDone).forEach(m => {
+      const p = matchGkPassages(m)[pid];
+      if (!p) return;
+      o.gm++; o.min += p.mins; o.ga += p.ga;
+      if (p.cs) { o.cs++; o.csMatches.push({ e, m, x: playerLine(m, pid), gk: p }); }
+    }));
+    o.avg = o.gm ? o.ga / o.gm : 0;
+    return o;
+  });
+}
+function playerPostes(pid, sid) {
+  return memo('pos|' + sid + '|' + pid, () => {
+    const evs = sid === '*' ? rows('Rencontres').filter(e => DB.Saisons[e.saison] && TYPE_LBL[e.type]) : eventsOf(sid);
+    const set = new Set();
+    evs.forEach(e => matchesOf(e.id).filter(isDone).forEach(m => {
+      const slots = FORM_SLOTS[String(m.format || e.format || '8')] || FORM_SLOTS['8'];
+      compoHistOf(m).forEach(h => {
+        const pl = h.places || {};
+        Object.keys(pl).forEach(k => { if (pl[k] === pid && slots[+k]) set.add(slots[+k]); });
+      });
+    }));
+    return Array.from(set);
+  });
+}
+function playerCurrentRole(m, pid) {
+  if (!m || !pid) return { onPitch: false, poste: '', bench: false };
+  const c = m.compo || {}, pl = c.places || {}, slots = FORM_SLOTS[String(m.format || '8')] || FORM_SLOTS['8'];
+  for (const k of Object.keys(pl)) {
+    if (pl[k] === pid) return { onPitch: true, slot: +k, poste: slots[+k] || '' };
+  }
+  return { onPitch: false, poste: '', bench: (c.joueurs || []).includes(pid) };
+}
+function diffCompoEvents(prevPlaces, nextPlaces, fmt) {
+  const p = prevPlaces || {}, n = nextPlaces || {}, slots = FORM_SLOTS[String(fmt || '8')] || FORM_SLOTS['8'];
+  const evs = [];
+  if (p[0] !== n[0] && (p[0] || n[0])) evs.push({ kind: 'gk', out: p[0] || '', in: n[0] || '' });
+  const prevIds = new Set(Object.values(p).filter(Boolean));
+  const nextIds = new Set(Object.values(n).filter(Boolean));
+  const outs = Array.from(prevIds).filter(id => !nextIds.has(id));
+  const ins = Array.from(nextIds).filter(id => !prevIds.has(id));
+  const pairs = Math.min(outs.length, ins.length);
+  for (let i = 0; i < pairs; i++) evs.push({ kind: 'sub', out: outs[i], in: ins[i] });
+  for (let i = pairs; i < ins.length; i++) evs.push({ kind: 'sub', out: '', in: ins[i] });
+  for (let i = pairs; i < outs.length; i++) evs.push({ kind: 'sub', out: outs[i], in: '' });
+  /* Rotations de postes sur le terrain (hors changement de gardien déjà noté) */
+  const posOf = (pl, id) => { for (const k of Object.keys(pl)) if (pl[k] === id) return slots[+k] || ''; return ''; };
+  nextIds.forEach(id => {
+    if (!prevIds.has(id) || id === n[0] || id === p[0]) return;
+    const f1 = posOf(p, id), f2 = posOf(n, id);
+    if (f1 && f2 && f1 !== f2) evs.push({ kind: 'pos', pid: id, from: f1, to: f2 });
+  });
+  return evs;
+}
+const isStarter = (m, pid) => !!(m && compoHistOf(m)[0] && Object.values(compoHistOf(m)[0].places || {}).includes(pid));
+const isGkMatch = (m, pid) => !!(m && compoHistOf(m).some(h => (h.places || {})[0] === pid));
 function playerComplice(pid, sid) {
   return memo('duo|' + sid + '|' + pid, () => {
     const evs = sid === '*' ? rows('Rencontres').filter(e => DB.Saisons[e.saison] && TYPE_LBL[e.type]) : eventsOf(sid);

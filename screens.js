@@ -670,8 +670,8 @@ const PITCH_SVG = (() => {
     '<text x="175" y="34" text-anchor="middle" font-family="Barlow" font-weight="700" font-size="10" letter-spacing="1" fill="rgba(255,255,255,.72)">ADVERSAIRE</text>';
   return '<svg class="lines" viewBox="0 0 350 450" preserveAspectRatio="none" aria-hidden="true">' + s + '</svg>';
 })();
-function pitchHtml(m, interactive) {
-  const c = m.compo || { joueurs: [], places: {} }, fmt = String(m.format || '8'), F = FORM[fmt] || FORM['8'];
+function pitchHtml(m, interactive, customCompo) {
+  const c = customCompo || m.compo || { joueurs: [], places: {} }, fmt = String(m.format || '8'), F = FORM[fmt] || FORM['8'];
   const cards = compoMode() === 'cards';
   const sc = fmt === '5' ? .19 : fmt === '11' ? .12 : .155;
   const sk = SEASON && (SEASON.k === 'halloween' || SEASON.k === 'noel' || SEASON.k === 'nouvelan') ? SEASON.k : '';
@@ -720,79 +720,164 @@ function compoModeSeg() {
   return '<div class="seg" style="padding:3px"><button type="button" class="' + (mode === 'cards' ? 'on' : '') + '" data-a="cView" data-k="cards" style="min-height:36px;padding:0 12px">🃏 Cartes</button><button type="button" class="' + (mode === 'tokens' ? 'on' : '') + '" data-a="cView" data-k="tokens" style="min-height:36px;padding:0 12px">⚪ Jetons</button></div>';
 }
 ACT.cView = (el, d) => { LS.set('compoMode', d.k === 'tokens' ? 'tokens' : 'cards'); render(); };
+let LIVE_DRAFT = { mid: '', compo: null };
+function isLiveDraft(m) { return !!(m && m.statut === 'en_cours'); }
+function activeCompoOf(m) {
+  if (isLiveDraft(m)) {
+    if (LIVE_DRAFT.mid !== m.id || !LIVE_DRAFT.compo) LIVE_DRAFT = { mid: m.id, compo: compoOf(m) };
+    return LIVE_DRAFT.compo;
+  }
+  return compoOf(m);
+}
+function saveActiveCompo(m, c) {
+  if (isLiveDraft(m)) { LIVE_DRAFT = { mid: m.id, compo: c }; return; }
+  saveCompo(m, c);
+}
+function compoChangesListHtml(m) {
+  const hist = compoHistOf(m);
+  if (hist.length <= 1) return '';
+  const items = [];
+  for (let i = 1; i < hist.length; i++) {
+    const h = hist[i], evs = Array.isArray(h.evs) ? h.evs : diffCompoEvents(hist[i - 1].places, h.places, m.format);
+    evs.forEach(ev => {
+      if (ev.kind === 'gk') items.push('<span class="ch-chip"><b>' + num(h.min) + '\'</b> 🧤 ' + (ev.out ? esc(pname(ev.out)) + ' ➔ ' : '') + esc(pname(ev.in)) + '</span>');
+      else if (ev.kind === 'sub') items.push('<span class="ch-chip"><b>' + num(h.min) + '\'</b> 🔄 ' + (ev.in ? '▲ ' + esc(pname(ev.in)) : '') + (ev.in && ev.out ? ' · ' : '') + (ev.out ? '▼ ' + esc(pname(ev.out)) : '') + '</span>');
+      else if (ev.kind === 'pos') items.push('<span class="ch-chip"><b>' + num(h.min) + '\'</b> 🔁 ' + esc(pname(ev.pid)) + ' → ' + esc(posteLbl(ev.to)) + '</span>');
+    });
+  }
+  return items.length ? '<div class="card"><p class="lbl">Changements &amp; rotations</p><div class="chips">' + items.join('') + '</div></div>' : '';
+}
+function compoGkSummaryHtml(m) {
+  const pass = Object.values(matchGkPassages(m));
+  if (!pass.length) return '';
+  return '<div class="card"><p class="lbl">🧤 Gardien(s) du match</p><div class="chips">' + pass.map(g =>
+    '<span class="ch-chip' + (g.cs && isDone(m) ? ' cs' : '') + '">🧤 <b>' + esc(pname(g.pid)) + '</b> · ' + g.mins + ' min · ' + g.ga + ' enc.' + (g.cs && isDone(m) ? ' · ✨ Clean sheet' : '') + '</span>'
+  ).join('') + '</div></div>';
+}
 SCREENS.compo = p => {
   const m = DB.Matchs[p.mid]; if (!m) return SCREENS.home({});
   const e = DB.Rencontres[m.rencontre] || {};
-  const c = m.compo || { joueurs: [], places: {} };
+  const liveM = isLiveDraft(m);
+  const c = activeCompoOf(m);
   const placed = new Set(Object.values(c.places || {}));
   const bench = (c.joueurs || []).filter(x => !placed.has(x) && player(x));
   const R = roster(), u = compoUndoFor(m.id), cards = compoMode() === 'cards';
-  let h = topBar('Composition', TYPE_LBL[e.type] + ' · vs ' + (m.adversaire || ''), { back: true });
+  const pendEvs = liveM ? diffCompoEvents((m.compo && m.compo.places) || {}, c.places, m.format) : [];
+  let h = topBar(liveM ? 'Compo en direct' : 'Composition', TYPE_LBL[e.type] + ' · vs ' + (m.adversaire || ''), { back: true });
   h += '<div class="main">';
-  h += '<div class="hbar"><button type="button" data-a="cUndo"' + (u.canUndo ? '' : ' disabled') + '>' + ICON.undo + 'Annuler</button><button type="button" data-a="cRedo"' + (u.canRedo ? '' : ' disabled') + '>' + ICON.redo + 'Rétablir</button></div>';
-  h += '<div class="row">' + ['5', '8', '11'].map(x => '<button type="button" class="chip' + (String(m.format) === x ? ' on' : '') + '" data-a="cFmt" data-k="' + x + '">à ' + x + '</button>').join('') + '<span class="mu" style="flex:1;text-align:right">' + placed.size + ' titulaire' + (placed.size > 1 ? 's' : '') + '<br>' + bench.length + ' remplaçant' + (bench.length > 1 ? 's' : '') + '</span></div>';
+  if (liveM) {
+    const gkId = c.places[0];
+    h += '<div class="card lc-bar"><div class="row" style="justify-content:space-between"><span class="live-pill"><span class="dot pulse"></span>En direct · <span id="compoClk">' + curMinute(m) + '\'</span></span><span class="mu">🧤 Gardien : <b style="color:var(--tx)">' + esc(gkId ? pname(gkId) : 'Non défini') + '</b></span></div>' +
+      (pendEvs.length ? '<div class="chips">' + pendEvs.map(ev => {
+        if (ev.kind === 'gk') return '<span class="ch-chip cs">🧤 ' + (ev.out ? esc(pname(ev.out)) + ' ➔ ' : '') + esc(pname(ev.in)) + '</span>';
+        if (ev.kind === 'sub') return '<span class="ch-chip">🔄 ' + (ev.in ? '▲ ' + esc(pname(ev.in)) : '') + (ev.in && ev.out ? ' / ' : '') + (ev.out ? '▼ ' + esc(pname(ev.out)) : '') + '</span>';
+        return '<span class="ch-chip">🔁 ' + esc(pname(ev.pid)) + ' → ' + esc(posteLbl(ev.to)) + '</span>';
+      }).join('') + '</div>' : '<p class="mu">Glisse un remplaçant sur le terrain ou échange deux postes, puis valide.</p>') + '</div>';
+  }
+  if (!liveM) h += '<div class="hbar"><button type="button" data-a="cUndo"' + (u.canUndo ? '' : ' disabled') + '>' + ICON.undo + 'Annuler</button><button type="button" data-a="cRedo"' + (u.canRedo ? '' : ' disabled') + '>' + ICON.redo + 'Rétablir</button></div>';
+  h += '<div class="row">' + (!liveM ? ['5', '8', '11'].map(x => '<button type="button" class="chip' + (String(m.format) === x ? ' on' : '') + '" data-a="cFmt" data-k="' + x + '">à ' + x + '</button>').join('') : '<span class="badge" style="background:var(--s2);color:var(--tx)">Format à ' + esc(m.format || 5) + '</span>') + '<span class="mu" style="flex:1;text-align:right">' + placed.size + ' sur le terrain<br>' + bench.length + ' sur le banc</span></div>';
   h += compoModeSeg();
-  h += pitchHtml(m, true);
-  h += '<p class="mu" style="text-align:center">' + (CSEL ? (CSEL.slot != null ? 'Touche une autre place pour échanger, ou ' : 'Touche une place sur le terrain pour placer ' + esc(pname(CSEL.pid)) + '.') : 'Fais glisser un joueur sur le terrain pour le placer ou l\'échanger (ou touche-le puis touche une place).') + '</p>';
-  if (CSEL && CSEL.slot != null) h += '<button type="button" class="btn2" data-a="cBench">Mettre ' + esc(pname(CSEL.pid)) + ' sur le banc</button>';
-  h += '<div class="card" id="benchZone"><p class="lbl">Remplaçants · glisser ici pour sortir un joueur</p><div class="chips">' + (bench.length ? bench.map(x => cards
+  h += pitchHtml(m, true, c);
+  h += '<p class="mu" style="text-align:center">' + (CSEL ? (CSEL.slot != null ? 'Touche une autre place pour échanger, ou ' : 'Touche une place sur le terrain pour faire entrer ' + esc(pname(CSEL.pid)) + '.') : 'Fais glisser un joueur sur le terrain pour le placer ou l\'échanger (ou touche-le puis touche une place).') + '</p>';
+  if (CSEL && CSEL.slot != null) h += '<button type="button" class="btn2" data-a="cBench">Sortir ' + esc(pname(CSEL.pid)) + ' sur le banc</button>';
+  h += '<div class="card" id="benchZone"><p class="lbl">Remplaçants · glisser sur le terrain pour faire entrer</p><div class="chips">' + (bench.length ? bench.map(x => cards
     ? '<button type="button" class="bcard' + (CSEL && CSEL.pid === x && CSEL.slot == null ? ' sel' : '') + '" data-a="cPick" data-id="' + x + '" data-drag="' + x + '">' + cardCv(x, .145) + '</button>'
     : '<button type="button" class="pchip' + (CSEL && CSEL.pid === x && CSEL.slot == null ? ' sel' : '') + '" data-a="cPick" data-id="' + x + '" data-drag="' + x + '"><span class="tok' + (x === suiviId() ? ' me' : '') + '">' + esc((player(x) || {}).numero || initials(pname(x))) + '</span>' + esc(pname(x)) + '</button>').join('') : '<span class="mu">Personne sur le banc.</span>') + '</div></div>';
+  if (liveM) {
+    h += '<button type="button" class="btn" data-a="cLiveSave"' + (pendEvs.length ? '' : ' disabled style="opacity:.55"') + '>✅ Valider le changement (' + curMinute(m) + '\')</button>';
+    h += '<button type="button" class="btn2" data-a="cLiveCancel">Annuler et revenir au direct</button>';
+    h += compoChangesListHtml(m);
+  }
   h += '<div class="card"><p class="lbl">Joueurs convoqués (' + (c.joueurs || []).length + ' / ' + R.length + ')</p><div class="chips">' + R.map(pl => { const on = (c.joueurs || []).includes(pl.id); return '<button type="button" class="pchip' + (on ? '' : ' off') + '" data-a="cToggle" data-id="' + pl.id + '"><span class="tok' + (pl.id === suiviId() ? ' me' : '') + '">' + esc(pl.numero || initials(pl.nom)) + '</span>' + esc(pl.nom) + (on ? ' ✓' : '') + '</button>'; }).join('') + '</div>' + (R.length ? '' : '<p class="mu">L\'effectif est vide : ajoute les joueurs dans l\'onglet Effectif.</p>') + '</div>';
   if (m.statut === 'prevu') h += '<button type="button" class="btn" data-a="kickoff">Coup d\'envoi</button>';
-  else h += '<button type="button" class="btn" data-a="back">Valider la composition</button>';
-  h += '<div class="row"><button type="button" class="btn2" data-a="shareCompo" data-id="' + m.id + '">' + ICON.share + 'Partager la compo</button><button type="button" class="btn2" data-a="editMatch" style="flex:none;width:auto" aria-label="Modifier le match">' + ICON.edit + '</button></div>';
+  else if (!liveM) h += '<button type="button" class="btn" data-a="back">Valider la composition</button>';
+  if (!liveM) h += '<div class="row"><button type="button" class="btn2" data-a="shareCompo" data-id="' + m.id + '">' + ICON.share + 'Partager la compo</button><button type="button" class="btn2" data-a="editMatch" style="flex:none;width:auto" aria-label="Modifier le match">' + ICON.edit + '</button></div>';
   h += '</div>';
-  return { html: h };
+  return { html: h, after: liveM ? () => {
+    LIVE_T = setInterval(() => {
+      const mm = DB.Matchs[p.mid], el = $('#compoClk');
+      if (mm && el) el.textContent = curMinute(mm) + '\'';
+    }, 5000);
+  } : null };
 };
 function saveCompo(m, c) { commit([put('Matchs', { id: m.id, compo: c })]); }
-function compoOf(m) { const c = m.compo || {}; return { joueurs: (c.joueurs || []).slice(), places: Object.assign({}, c.places || {}) }; }
+function compoOf(m) {
+  const c = m.compo || {};
+  const o = { joueurs: (c.joueurs || []).slice(), places: Object.assign({}, c.places || {}) };
+  if (Array.isArray(c.hist)) o.hist = c.hist.map(h => Object.assign({}, h, { places: Object.assign({}, h.places || {}), evs: Array.isArray(h.evs) ? h.evs.slice() : undefined }));
+  return o;
+}
+function commitLiveCompoChange(m, nextCompo) {
+  const prevPlaces = Object.assign({}, (m.compo && m.compo.places) || {});
+  const nextPlaces = Object.assign({}, nextCompo.places || {});
+  const evs = diffCompoEvents(prevPlaces, nextPlaces, m.format);
+  if (!evs.length) return false;
+  const min = curMinute(m);
+  const hist = Array.isArray(nextCompo.hist) && nextCompo.hist.length ? nextCompo.hist.slice() : [{ min: 0, places: prevPlaces }];
+  hist.push({ min, places: nextPlaces, evs });
+  nextCompo.hist = hist;
+  commit([put('Matchs', { id: m.id, compo: nextCompo })]);
+  evs.forEach(ev => {
+    if (ev.kind === 'gk' && typeof fxKeeper === 'function') fxKeeper(DB.Matchs[m.id] || m, ev.out, ev.in, min);
+    else if (ev.kind === 'sub' && typeof fxSub === 'function') fxSub(DB.Matchs[m.id] || m, ev.out, ev.in, min);
+  });
+  return true;
+}
+ACT.cLiveSave = () => {
+  const m = DB.Matchs[cur().p.mid]; if (!m || !LIVE_DRAFT.compo) return;
+  const ok = commitLiveCompoChange(m, LIVE_DRAFT.compo);
+  LIVE_DRAFT = { mid: '', compo: null }; CSEL = null;
+  if (ok) toast('Changement enregistré à la ' + curMinute(m) + '\'');
+  back();
+};
+ACT.cLiveCancel = () => { LIVE_DRAFT = { mid: '', compo: null }; CSEL = null; back(); };
 ACT.cUndo = () => { const m = DB.Matchs[cur().p.mid]; if (m && compoUndoFor(m.id).undo()) toast('Modification annulée'); };
 ACT.cRedo = () => { const m = DB.Matchs[cur().p.mid]; if (m && compoUndoFor(m.id).redo()) toast('Modification rétablie'); };
 ACT.cFmt = (el, d) => {
   const m = DB.Matchs[cur().p.mid]; if (!m || String(m.format) === d.k) return;
   compoUndoFor(m.id).record();
-  const c = compoOf(m); c.places = {}; CSEL = null; commit([put('Matchs', { id: m.id, format: d.k, compo: c })]); render();
+  const c = activeCompoOf(m); c.places = {}; CSEL = null; commit([put('Matchs', { id: m.id, format: d.k, compo: c })]); render();
 };
 ACT.cToggle = (el, d) => {
   const m = DB.Matchs[cur().p.mid]; if (!m) return;
-  compoUndoFor(m.id).record();
-  const c = compoOf(m);
+  if (!isLiveDraft(m)) compoUndoFor(m.id).record();
+  const c = activeCompoOf(m);
   if (c.joueurs.includes(d.id)) { c.joueurs = c.joueurs.filter(x => x !== d.id); Object.keys(c.places).forEach(k => { if (c.places[k] === d.id) delete c.places[k]; }); }
   else {
     c.joueurs.push(d.id);
-    /* placé automatiquement à la première place libre de son poste, sinon sur le banc */
-    const F = FORM[m.format] || FORM['8'], pl = player(d.id) || {};
-    const free = F.findIndex((s, i) => !c.places[i] && s[0] === pl.poste);
-    if (free >= 0) c.places[free] = d.id;
+    if (!isLiveDraft(m)) {
+      const F = FORM[m.format] || FORM['8'], pl = player(d.id) || {};
+      const free = F.findIndex((s, i) => !c.places[i] && s[0] === pl.poste);
+      if (free >= 0) c.places[free] = d.id;
+    }
   }
-  CSEL = null; saveCompo(m, c); render();
+  CSEL = null; saveActiveCompo(m, c); render();
 };
 ACT.cPick = (el, d) => { CSEL = CSEL && CSEL.pid === d.id && CSEL.slot == null ? null : { pid: d.id }; render(); };
 ACT.cSlot = (el, d) => {
   const m = DB.Matchs[cur().p.mid]; if (!m) return;
-  const c = compoOf(m), i = +d.i, occ = c.places[i];
+  const c = activeCompoOf(m), i = +d.i, occ = c.places[i];
   if (!CSEL) { if (occ) { CSEL = { pid: occ, slot: i }; render(); } else toast('Touche d\'abord un remplaçant.'); return; }
   if (CSEL.slot === i) { CSEL = null; render(); return; }
-  compoUndoFor(m.id).record();
+  if (!isLiveDraft(m)) compoUndoFor(m.id).record();
   if (CSEL.slot != null) { if (occ) c.places[CSEL.slot] = occ; else delete c.places[CSEL.slot]; }
   c.places[i] = CSEL.pid;
   if (!c.joueurs.includes(CSEL.pid)) c.joueurs.push(CSEL.pid);
-  CSEL = null; saveCompo(m, c); render();
+  CSEL = null; saveActiveCompo(m, c); render();
 };
 /* glisser-déposer sur le terrain (doigt ou souris) */
 function compoMove(pid, from, to) {
   const m = DB.Matchs[cur().p.mid]; if (!m) return;
   if (String(from) === String(to)) { render(); return; }
-  compoUndoFor(m.id).record();
-  const c = compoOf(m);
+  if (!isLiveDraft(m)) compoUndoFor(m.id).record();
+  const c = activeCompoOf(m);
   if (from != null && from !== '') delete c.places[from];
-  if (to == null) { CSEL = null; saveCompo(m, c); render(); return; }
+  if (to == null) { CSEL = null; saveActiveCompo(m, c); render(); return; }
   const occ = c.places[to];
   if (occ && occ !== pid && from != null && from !== '') c.places[from] = occ;
   c.places[to] = pid;
   if (!c.joueurs.includes(pid)) c.joueurs.push(pid);
-  CSEL = null; saveCompo(m, c); render();
+  CSEL = null; saveActiveCompo(m, c); render();
 }
 let DRAG = null, DRAG_CLICK = 0;
 document.addEventListener('pointerdown', e => {
@@ -839,14 +924,16 @@ document.addEventListener('pointercancel', e => { if (DRAG && DRAG.ghost) { DRAG
 document.addEventListener('click', e => { if (Date.now() - DRAG_CLICK < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
 ACT.cBench = () => {
   const m = DB.Matchs[cur().p.mid]; if (!m || !CSEL) return;
-  compoUndoFor(m.id).record();
-  const c = compoOf(m); delete c.places[CSEL.slot]; CSEL = null; saveCompo(m, c); render();
+  if (!isLiveDraft(m)) compoUndoFor(m.id).record();
+  const c = activeCompoOf(m); delete c.places[CSEL.slot]; CSEL = null; saveActiveCompo(m, c); render();
 };
 ACT.kickoff = () => {
   const m = DB.Matchs[cur().p.mid];
   if (!(m.compo && m.compo.joueurs && m.compo.joueurs.length)) toast('Aucun joueur convoqué : les stats individuelles ne compteront pas.');
-  CSEL = null;
-  commit([put('Matchs', { id: m.id, statut: 'en_cours', chrono: { start: Date.now(), off: 0, paused: null } })]);
+  CSEL = null; LIVE_DRAFT = { mid: '', compo: null };
+  const c0 = compoOf(m);
+  c0.hist = [{ min: 0, places: Object.assign({}, c0.places || {}) }];
+  commit([put('Matchs', { id: m.id, statut: 'en_cours', compo: c0, chrono: { start: Date.now(), off: 0, paused: null } })]);
   go('live', { mid: m.id }, { replace: true });
   if (typeof fxKickoff === 'function') fxKickoff(DB.Matchs[m.id] || m);
 };
@@ -1007,6 +1094,13 @@ SCREENS.live = p => {
     '<button type="button" class="goal" data-a="lGoal" data-camp="nous" style="background:var(--c1);color:var(--on1);border:3px solid var(--c2)"><b>BUT</b><span class="gl">' + clubBadge(30) + '<span>' + esc(S.abrev || S.club || 'Nous') + '</span></span></button>' +
     '<button type="button" class="goal" data-a="lGoal" data-camp="eux" style="background:#C62828;color:#FFFFFF;border:3px solid #FF8A80"><b>BUT</b><span class="gl">' + VS(30, 'inv') + '<span>' + esc(m.adversaire || 'Adversaire') + '</span></span></button></div>';
   h += '<div class="hbar"><button type="button" data-a="lUndo"' + (H.u.length || gs.length ? '' : ' disabled') + '>' + ICON.undo + 'Annuler</button><button type="button" data-a="lRedo"' + (H.r.length ? '' : ' disabled') + '>' + ICON.redo + 'Rétablir</button></div>';
+  if (!done) {
+    const mc = m.compo || { joueurs: [], places: {} }, plN = Object.values(mc.places || {}).filter(Boolean).length;
+    const bnN = Math.max(0, (mc.joueurs || []).filter(player).length - plN), gkId = (mc.places || {})[0];
+    h += '<div class="card lc-bar"><div class="row" style="justify-content:space-between;font-size:13px"><span>🧤 Gardien : <b>' + esc(gkId ? pname(gkId) : 'Non défini') + '</b></span><span class="mu">' + plN + ' terrain · ' + bnN + ' banc</span></div>' +
+      '<div class="row" style="gap:8px"><button type="button" class="btn2" style="flex:1.4;min-height:42px;font-size:14px" data-a="liveCompoOpen">🔄 Compo &amp; remplaçants</button>' +
+      '<button type="button" class="btn2" style="flex:1;min-height:42px;font-size:14px" data-a="liveGkQuick">🧤 Changer GB</button></div></div>';
+  }
   if (!done && cfg.n === 2 && c.half === 1 && !c.mt) h += '<button type="button" class="' + (over ? 'btn' : 'btn2') + '" data-a="lHalf">Siffler la mi-temps</button>';
   if (!done && c.mt) h += '<button type="button" class="btn" data-a="l2nd">' + ICON.play + 'Coup d\'envoi de la 2e mi-temps</button>';
   h += '<div class="card" style="gap:0"><p class="lbl" style="padding-bottom:8px">Fil du match · toucher un but pour le corriger</p>';
@@ -1032,6 +1126,31 @@ SCREENS.live = p => {
 };
 function goalWho(g) { return g.special === 'inconnu' ? 'buteur inconnu' : g.special === 'csc' ? 'contre son camp adverse' : pname(g.buteur); }
 function saveChrono(m, c) { commit([put('Matchs', { id: m.id, chrono: c })]); render(); }
+ACT.liveCompoOpen = () => {
+  const m = DB.Matchs[cur().p.mid]; if (!m) return;
+  LIVE_DRAFT = { mid: m.id, compo: compoOf(m) }; CSEL = null;
+  go('compo', { mid: m.id });
+};
+ACT.liveGkQuick = () => {
+  const m = DB.Matchs[cur().p.mid]; if (!m) return;
+  const c = compoOf(m), curGk = c.places[0] || '', ps = matchPlayers(m);
+  const big = id => '<button type="button" class="pb big' + (id === curGk ? ' on' : '') + '" data-a="liveGkSet" data-id="' + esc(id) + '"><i>' + esc((player(id) || {}).numero || '🧤') + '</i><span>' + esc(pname(id)) + (id === curGk ? ' · actuel' : '') + '</span></button>';
+  openSheet('<h2>🧤 Qui passe gardien ?</h2><p class="mu">Minute actuelle : ' + curMinute(m) + '\' · L\'ancien gardien échange automatiquement de poste (ou passe sur le banc).</p>' +
+    '<div class="pgrid big">' + ps.map(big).join('') + '</div><button type="button" class="btn2" data-a="sheetClose">Annuler</button>');
+};
+ACT.liveGkSet = (el, d) => {
+  const m = DB.Matchs[cur().p.mid]; if (!m) return;
+  const nextGk = d.id, c = compoOf(m), prevGk = c.places[0] || '';
+  if (!nextGk || nextGk === prevGk) { closeSheet(); return; }
+  const oldSlot = Object.keys(c.places).find(k => c.places[k] === nextGk);
+  c.places[0] = nextGk;
+  if (oldSlot != null && prevGk) c.places[oldSlot] = prevGk;
+  if (!c.joueurs.includes(nextGk)) c.joueurs.push(nextGk);
+  closeSheet();
+  commitLiveCompoChange(m, c);
+  toast('🧤 Nouveau gardien : ' + pname(nextGk) + ' (' + curMinute(m) + '\')');
+  render();
+};
 ACT.lPause = () => {
   const m = DB.Matchs[cur().p.mid], c = chronoOf(m); if (!c.start) c.start = Date.now();
   if (c.paused) { c.off = (c.off || 0) + (Date.now() - c.paused); c.paused = null; } else c.paused = Date.now();
@@ -1255,6 +1374,8 @@ SCREENS.livescore = p => {
       '<button type="button" data-a="demoSim" data-k="goal_assist_kid">👟 Passe ' + esc(p1Nom) + '</button>' +
       '<button type="button" data-a="demoSim" data-k="goal_csc">🎯 CSC adverse</button>' +
       '<button type="button" data-a="demoSim" data-k="goal_opp">🔴 But adverse</button>' +
+      '<button type="button" data-a="demoSim" data-k="gk">🧤 Changer GB</button>' +
+      '<button type="button" data-a="demoSim" data-k="sub">🔄 Remplacement</button>' +
       '<button type="button" data-a="demoSim" data-k="var">📺 VAR (annuler)</button>' +
       '<button type="button" data-a="demoSim" data-k="half">⏸️ Mi-temps</button>' +
       '<button type="button" data-a="demoSim" data-k="second">▶️ 2e Mi-temps</button>' +
@@ -1276,15 +1397,14 @@ SCREENS.livescore = p => {
   h += '<div class="ls-prog"><div class="ls-prog-bar"><i id="lsProg" style="width:' + progPct + '%"></i>' + (cfg.n === 2 ? '<span class="ls-prog-mt"></span>' : '') + '</div>' +
     '<div class="ls-prog-lbl"><span>0\'</span>' + (cfg.n === 2 ? '<span>MT ' + (cfg.min || Math.round(totalMin / 2)) + '\'</span>' : '') + '<span>' + totalMin + '\'</span></div></div>';
 
-  /* Bandeau enfant suivi */
+  /* Bandeau enfant suivi avec poste actuel en direct */
   const kid = suiviId(), kp = kid ? player(kid) : null;
   if (kp) {
-    const placed = new Set(Object.values((m.compo && m.compo.places) || {}));
-    const inSquad = new Set((m.compo && m.compo.joueurs) || []);
+    const kr = playerCurrentRole(m, kid);
     const kb = gs.filter(g => g.camp === 'nous' && g.buteur === kid && !g.special).length;
     const kpd = gs.filter(g => g.camp === 'nous' && g.passeur === kid).length;
-    const kRole = placed.has(kid) ? 'Sur le terrain' : inSquad.has(kid) ? 'Remplaçant' : '';
-    h += '<div class="ls-kid"><span>⭐ ' + esc(kp.nom) + (kp.numero ? ' (n°' + esc(kp.numero) + ')' : '') + (kRole ? ' · ' + kRole : '') + '</span><span class="sci">' + IC_BALL + ' ' + kb + ' · ' + IC_BOOT + ' ' + kpd + '</span></div>';
+    const kRole = kr.onPitch ? (kr.poste === 'GB' ? '🧤 Gardien' : posteLbl(kr.poste)) : (kr.bench ? 'Sur le banc' : '');
+    h += '<div class="ls-kid"><span>⭐ ' + esc(kp.nom) + (kp.numero ? ' (n°' + esc(kp.numero) + ')' : '') + (kRole ? ' · ' + esc(kRole) : '') + '</span><span class="sci">' + IC_BALL + ' ' + kb + ' · ' + IC_BOOT + ' ' + kpd + '</span></div>';
   }
   h += '</div>';
 
@@ -1347,11 +1467,15 @@ SCREENS.livescore = p => {
         ks.map(id => '<div class="tr"' + (id === kid ? ' style="background:var(--s2);border-radius:10px;margin:0 -8px;padding:0 8px"' : '') + '><span style="flex:1;font-weight:' + (id === kid ? 800 : 600) + (id === kid ? ';color:var(--c2)' : '') + '">' + esc(pname(id)) + '</span><span class="c">' + cnt[id].b + '</span><span class="c">' + cnt[id].pd + '</span><span class="c s-gold" style="color:var(--c2)">' + (cnt[id].b + cnt[id].pd) + '</span></div>').join('') + '</div>'
         : '<p class="mu">Aucun buteur pour l\'instant.</p>') + '</div>';
   } else if (t === 'compo') {
+    const curGk = (m.compo && m.compo.places && m.compo.places[0]) || '';
+    if (curGk && !done) h += '<div class="card" style="flex-direction:row;align-items:center;justify-content:space-between;padding:10px 14px"><span style="font-weight:700">🧤 Gardien actuel</span><b style="color:var(--c2)">' + esc(pname(curGk)) + '</b></div>';
     h += compoModeSeg();
     h += pitchHtml(m, false);
     const cp = m.compo || {}, placed = new Set(Object.values(cp.places || {}));
     const bench = (cp.joueurs || []).filter(x => !placed.has(x) && player(x));
-    h += '<div class="card"><p class="lbl">Remplaçants</p><p class="mu">' + (bench.length ? esc(bench.map(pname).join(', ')) : 'Aucun remplaçant.') + '</p></div>';
+    h += '<div class="card"><p class="lbl">Remplaçants actuels</p><p class="mu">' + (bench.length ? esc(bench.map(pname).join(', ')) : 'Aucun remplaçant.') + '</p></div>';
+    h += compoChangesListHtml(m);
+    h += compoGkSummaryHtml(m);
   } else if (t === 'day' && hasDay) {
     const ms = matchesOf(e.id), fin = ms.filter(isDone);
     const o = { mj: fin.length, v: 0, n: 0, d: 0, bp: 0, bc: 0 };
@@ -1435,6 +1559,8 @@ SCREENS.match = p => {
     const c = m.compo || {}, placed = new Set(Object.values(c.places || {}));
     const bench = (c.joueurs || []).filter(x => !placed.has(x) && player(x));
     h += '<div class="card"><p class="lbl">Remplaçants</p><p class="mu">' + (bench.length ? esc(bench.map(pname).join(', ')) : 'Aucun remplaçant.') + '</p></div>';
+    h += compoChangesListHtml(m);
+    h += compoGkSummaryHtml(m);
     h += '<button type="button" class="btn2" data-a="shareCompo" data-id="' + m.id + '">' + ICON.share + 'Partager la compo en image</button>';
   } else if (t === 'recap' && done) {
     h += recapPreview(e.id, e.type === 'amical' ? '' : m.id);

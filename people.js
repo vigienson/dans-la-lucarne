@@ -158,15 +158,23 @@ const BADGE_CATS = [
 const BADGE_DEFS = [
   { id: 'coupe', cat: 'leg', em: '🏆', t: 'Coupe gagnée', tier: 'leg', tip: 'Remporter un tournoi avec l\'équipe' },
   { id: 'soulier', cat: 'leg', em: '🥇', t: 'Soulier d\'or', tier: 'leg', tip: 'Être désigné meilleur buteur d\'un tournoi' },
+  { id: 'mur', cat: 'leg', em: '🧱', t: 'Le Mur', tier: 'leg', tip: 'Réussir 3 clean sheets dans les cages (×1 tous les 3 clean sheets)' },
+  { id: 'decisif', cat: 'leg', em: '🗝️', t: 'Le Décisif', tier: 'leg', tip: 'Marquer le but de la victoire après que l\'équipe ait été menée au score' },
   { id: 'quad', cat: 'leg', em: '👑', t: 'Quadruplé', tier: 'leg', tip: 'Marquer 4 buts ou plus dans un même match' },
   { id: 'trip', cat: 'leg', em: '⚡', t: 'Triplé', tier: 'leg', tip: 'Marquer 3 buts ou plus dans un même match' },
+  { id: 'supersub', cat: 'eclat', em: '🚀', t: 'Super Sub', tier: 'gold', tip: 'Entrer en jeu comme remplaçant et marquer ou délivrer une passe décisive' },
   { id: 'doub', cat: 'eclat', em: '🔥', t: 'Doublé', tier: 'gold', tip: 'Marquer au moins 2 buts dans un même match' },
   { id: 'dblp', cat: 'eclat', em: '👟', t: 'Double passeur', tier: 'gold', tip: 'Délivrer au moins 2 passes décisives dans un même match' },
   { id: 'comp', cat: 'eclat', em: '🌟', t: 'Match complet', tier: 'gold', tip: 'Réussir au moins 1 but et 1 passe décisive dans un même match' },
+  { id: 'sangfroid', cat: 'eclat', em: '🧊', t: 'Sang-froid', tier: 'gold', tip: 'Marquer un but décisif (victoire ou égalisation) dans les dernières minutes' },
+  { id: 'eclair', cat: 'eclat', em: '💨', t: 'Éclair', tier: 'gold', tip: 'Marquer dès le début du match (dans les 2 premières minutes)' },
+  { id: 'duo', cat: 'eclat', em: '🤝', t: 'Duo en or', tier: 'gold', tip: 'Combiner au moins 3 fois (but + passe D) avec le même coéquipier' },
   { id: 'serie', cat: 'eclat', em: '📈', t: 'Série de buts', tier: 'gold', tip: 'Marquer lors d\'au moins 2 matchs consécutifs' },
-  { id: 'cs', cat: 'eclat', em: '🧤', t: 'Clean sheet', tier: 'gold', tip: 'Terminer un match au poste de gardien sans encaisser de but' },
+  { id: 'cs', cat: 'eclat', em: '🧤', t: 'Clean sheet', tier: 'gold', tip: 'Ne prendre aucun but lors d\'un passage dans les cages' },
+  { id: 'couteau', cat: 'eclat', em: '🔄', t: 'Couteau suisse', tier: 'gold', tip: 'Jouer à au moins 3 postes différents (GB, DEF, MIL, ATT)' },
   { id: 'firstb', cat: 'palier', em: '⚽', t: '1er but', tier: 'up', tip: 'Marquer son premier but' },
   { id: 'firstp', cat: 'palier', em: '🎯', t: '1er caviar', tier: 'up', tip: 'Délivrer sa première passe décisive' },
+  { id: 'bonheur', cat: 'palier', em: '🛡️', t: 'Porte-bonheur', tier: 'up', tip: 'Enchaîner au moins 3 victoires consécutives avec l\'équipe' },
   { id: 'fidele', cat: 'palier', em: '🏟️', t: 'Fidèle au poste', tier: 'up', tip: 'Disputer au moins 10 matchs avec l\'équipe' },
   { id: 'serial', cat: 'palier', em: '💎', t: 'Serial buteur', tier: 'up', tip: 'Atteindre le cap des 10 buts marqués' }
 ];
@@ -208,8 +216,53 @@ function badgesFullOf(pid, sid) {
     });
     out.serie = { ok: top.length >= 2, count: top.length >= 2 ? top.length : 0, badge: top.length >= 2 ? top.length + '×' : '', s: top.length >= 2 ? top.length + ' matchs de suite avec 1+ but' : '', tier: top.length >= 3 ? 'leg' : 'gold', ms: top, isStreak: true };
 
-    const cs = pm.filter(r => isGkMatch(r.m, pid) && score(r.m).c === 0);
-    out.cs = { ok: cs.length > 0, count: cs.length, badge: cs.length > 1 ? '×' + cs.length : '', s: !cs.length ? '' : cs.length === 1 ? '0 but encaissé vs ' + (cs[0].m.adversaire || '?') : cs.length + ' matchs sans but encaissé', tier: 'gold', ms: cs };
+    const gk = gkStats(sid, pid), cs = gk.csMatches;
+    out.cs = { ok: cs.length > 0, count: cs.length, badge: cs.length > 1 ? '×' + cs.length : '', s: !cs.length ? '' : cs.length === 1 ? '0 but encaissé vs ' + (cs[0].m.adversaire || '?') : cs.length + ' passages sans but encaissé', tier: 'gold', ms: cs };
+
+    const murN = Math.floor(gk.cs / 3);
+    out.mur = { ok: murN > 0, count: murN, badge: murN > 1 ? '×' + murN : '', s: murN > 0 ? gk.cs + ' clean sheets au goal' : (gk.cs ? gk.cs + ' / 3 clean sheets' : ''), tier: 'leg', ms: cs, tip: 'Réussir 3 clean sheets dans les cages (' + gk.cs + '/3)' };
+
+    const postes = playerPostes(pid, sid);
+    out.couteau = { ok: postes.length >= 3, count: postes.length >= 3 ? 1 : 0, badge: postes.length >= 4 ? '4/4' : '', s: postes.length >= 3 ? postes.join(' · ') : (postes.length ? postes.length + ' / 3 postes' : ''), tier: postes.length >= 4 ? 'leg' : 'gold', ms: pm.slice(-8), tip: 'Jouer à 3 postes différents (' + postes.length + '/3)' };
+
+    /* V4.6 : nouveaux badges positifs (Super Sub, Le Décisif, Sang-froid, Éclair, Duo en or, Porte-bonheur) */
+    const superSubs = [], decisifs = [], sangFroids = [], eclairs = [];
+    pm.forEach(r => {
+      const m = r.m, gs = goalsOf(m.id), sc = score(m), dur = matchDurationMin(m);
+      const lateCut = Math.max(1, dur - Math.max(2, Math.round(dur * .2)));
+      const hasCompoStart = !!(compoHistOf(m)[0] && Object.keys(compoHistOf(m)[0].places || {}).length);
+      /* Super Sub : non titulaire au coup d'envoi et décisif (but ou passe D) dans le match */
+      if (hasCompoStart && !isStarter(m, pid) && (r.x.b > 0 || r.x.pd > 0)) superSubs.push(r);
+      /* Analyse du scénario de score but par but */
+      let a = 0, b = 0, wasBehind = false, winGoal = null, lateHero = false, fastHero = false;
+      gs.forEach(g => {
+        const prevDiff = a - b;
+        if (g.camp === 'eux') b++; else a++;
+        const diff = a - b;
+        if (diff < 0) wasBehind = true;
+        if (diff <= 0) winGoal = null;
+        else if (prevDiff <= 0 && diff > 0) winGoal = g;
+        if (g.camp === 'nous' && g.buteur === pid && !g.special) {
+          const gm = num(g.minute);
+          if (gm > 0 && gm <= 2) fastHero = true;
+          if (gm >= lateCut && (diff === 0 || (prevDiff <= 0 && diff > 0))) lateHero = true;
+        }
+      });
+      if (sc.p > sc.c && wasBehind && winGoal && winGoal.camp === 'nous' && winGoal.buteur === pid && !winGoal.special) decisifs.push(r);
+      if (lateHero) sangFroids.push(r);
+      if (fastHero) eclairs.push(r);
+    });
+    out.supersub = { ok: superSubs.length > 0, count: superSubs.length, badge: superSubs.length > 1 ? '×' + superSubs.length : '', s: !superSubs.length ? '' : superSubs.length === 1 ? 'Décisif en entrant vs ' + (superSubs[0].m.adversaire || '?') : superSubs.length + ' entrées décisives', tier: 'gold', ms: superSubs };
+    out.decisif = { ok: decisifs.length > 0, count: decisifs.length, badge: decisifs.length > 1 ? '×' + decisifs.length : '', s: !decisifs.length ? '' : decisifs.length === 1 ? 'Renversement vs ' + (decisifs[0].m.adversaire || '?') : decisifs.length + ' buts de la gagne après avoir été menés', tier: 'leg', ms: decisifs };
+    out.sangfroid = { ok: sangFroids.length > 0, count: sangFroids.length, badge: sangFroids.length > 1 ? '×' + sangFroids.length : '', s: !sangFroids.length ? '' : sangFroids.length === 1 ? 'But décisif en fin de match vs ' + (sangFroids[0].m.adversaire || '?') : sangFroids.length + ' buts décisifs en fin de match', tier: 'gold', ms: sangFroids };
+    out.eclair = { ok: eclairs.length > 0, count: eclairs.length, badge: eclairs.length > 1 ? '×' + eclairs.length : '', s: !eclairs.length ? '' : eclairs.length === 1 ? 'But éclair vs ' + (eclairs[0].m.adversaire || '?') : eclairs.length + ' buts dans les 2 premières min', tier: 'gold', ms: eclairs };
+
+    const duo = playerComplice(pid, sid);
+    out.duo = { ok: !!(duo && duo.total >= 3), count: duo && duo.total >= 3 ? duo.total : 0, badge: duo && duo.total >= 3 ? '×' + duo.total : '', s: duo && duo.total >= 3 ? 'Avec ' + pname(duo.id) + ' (' + duo.total + ' buts ensemble)' : (duo ? duo.total + ' / 3 avec ' + pname(duo.id) : ''), tier: duo && duo.total >= 5 ? 'leg' : 'gold', ms: pm.filter(r => r.x.b > 0 || r.x.pd > 0).slice(-8), isStreak: true };
+
+    let wRun = [], wTop = [];
+    pm.forEach(r => { if (result(r.m) === 'V') { wRun.push(r); if (wRun.length > wTop.length) wTop = wRun.slice(); } else wRun = []; });
+    out.bonheur = { ok: wTop.length >= 3, count: wTop.length >= 3 ? wTop.length : 0, badge: wTop.length >= 3 ? wTop.length + '×' : '', s: wTop.length >= 3 ? wTop.length + ' victoires de suite' : '', tier: wTop.length >= 5 ? 'leg' : wTop.length >= 4 ? 'gold' : 'up', ms: wTop, isStreak: true };
 
     const firstB = pm.find(r => r.x.b > 0);
     out.firstb = { ok: !!firstB, count: firstB ? 1 : 0, badge: '', t: sid === '*' ? '1er but' : '1er but saison', s: firstB ? fdate(firstB.e.date) + ' vs ' + (firstB.m.adversaire || '?') : '', tier: 'up', ms: firstB ? [firstB] : [] };
@@ -231,7 +284,7 @@ function medalsOf(pid, sid) {
   return memo('med|' + sid + '|' + pid + '|' + (pid === reg('suivi') ? '1' : '0'), () => {
     const all = badgesFullOf(pid, sid), pl = player(pid) || {};
     const unlocked = all.filter(x => x.ok);
-    const locked = all.filter(x => !x.ok && (x.id !== 'cs' || pl.poste === 'GB') && x.id !== 'soulier' && x.id !== 'quad' && x.id !== 'trip' && x.id !== 'dblp' && x.id !== 'serie' && (x.id !== 'serial' || stats(sid, pid).b > 0));
+    const locked = all.filter(x => !x.ok && (x.id !== 'cs' || pl.poste === 'GB' || gkStats(sid, pid).gm > 0) && !['mur', 'decisif', 'soulier', 'quad', 'trip', 'dblp', 'serie', 'supersub', 'sangfroid', 'eclair', 'duo'].includes(x.id) && (x.id !== 'serial' || stats(sid, pid).b > 0));
     return { unlocked, locked: locked.slice(0, 3) };
   });
 }
@@ -272,6 +325,16 @@ function resumeStats(pid, sid, opts) {
         const res = result(r.m), sc = score(r.m);
         return '<button type="button" class="fpill ' + res + '" data-a="openMatch" data-id="' + r.m.id + '" title="vs ' + esc(r.m.adversaire || '?') + '"><span>' + res + '</span><span style="opacity:.85">' + sc.p + '-' + sc.c + '</span>' + (r.x.b ? '<span>⚽' + (r.x.b > 1 ? r.x.b : '') + '</span>' : '') + (r.x.pd ? '<span>👟' + (r.x.pd > 1 ? r.x.pd : '') + '</span>' : '') + '</button>';
       }).join('') + '</div></div>';
+  }
+  /* V4.6 : encart Statistiques Gardien (si le joueur a gardé les cages au moins une fois) */
+  const gk = gkStats(sid, pid);
+  if (gk.gm > 0) {
+    h += '<div class="card" style="gap:8px"><div class="lbl-row"><p class="lbl">🧤 Dans les cages</p><span class="mu">' + (gk.cs >= 3 ? '🧱 Le Mur ×' + Math.floor(gk.cs / 3) : plural(gk.cs, 'clean sheet', 'clean sheets')) + '</span></div>' +
+      '<div class="sgrid" style="grid-template-columns:repeat(4,minmax(0,1fr))">' +
+      '<div class="si"><b style="font-size:24px">' + gk.gm + '</b><span>match' + (gk.gm > 1 ? 's' : '') + '</span></div>' +
+      '<div class="si"><b style="font-size:24px">' + gk.min + '\'</b><span>au goal</span></div>' +
+      '<div class="si"><b style="font-size:24px;color:var(--win)">' + gk.cs + '</b><span>clean sh.</span></div>' +
+      '<div class="si"><b style="font-size:24px;color:' + (gk.ga ? 'var(--loss)' : 'var(--win)') + '">' + gk.ga + '</b><span>encaissé' + (gk.ga > 1 ? 's' : '') + '</span></div></div></div>';
   }
   /* V4 : meilleur complice (duo décisif ≥ 2 combinaisons) */
   const duo = playerComplice(pid, sid);
@@ -566,13 +629,19 @@ const PCOLS_ALL = {
   pctv: ['pctv', '%V', 'Pourcentage de victoires'],
   am: ['am', 'Amic.', 'Matchs amicaux'],
   pl: ['pl', 'Plat.', 'Matchs en plateau'],
-  to: ['to', 'Tourn.', 'Matchs en tournoi']
+  to: ['to', 'Tourn.', 'Matchs en tournoi'],
+  gkm: ['gkm', '🧤 M', 'Matchs au poste de gardien'],
+  gkmin: ['gkmin', 'Min', 'Minutes passées au goal'],
+  gkcs: ['gkcs', 'CS', 'Clean sheets (0 but encaissé au goal)'],
+  gkga: ['gkga', 'Enc.', 'Buts encaissés au goal'],
+  gkavg: ['gkavg', 'E/M', 'Buts encaissés par match au goal']
 };
 const PCATS = {
   gen: { lbl: 'Général', cols: ['mj', 'b', 'pd', 'dec', 'v', 'pctv'], def: 'mj' },
   eff: { lbl: 'Efficacité', cols: ['mj', 'b', 'bm', 'pd', 'pm', 'dec', 'rga', 'pctv'], def: 'rga' },
+  gk: { lbl: '🧤 Gardiens', cols: ['gkm', 'gkmin', 'gkcs', 'gkga', 'gkavg'], def: 'gkcs' },
   comp: { lbl: 'Compétitions', cols: ['mj', 'am', 'pl', 'to', 'v'], def: 'mj' },
-  all: { lbl: 'Tout', cols: ['mj', 'b', 'pd', 'dec', 'rga', 'bm', 'pm', 'v', 'pctv', 'am', 'pl', 'to'], def: 'dec' }
+  all: { lbl: 'Tout', cols: ['mj', 'b', 'pd', 'dec', 'rga', 'bm', 'pm', 'v', 'pctv', 'gkcs', 'am', 'pl', 'to'], def: 'dec' }
 };
 function playersTable(P, opts) {
   opts = opts || {};
@@ -582,15 +651,16 @@ function playersTable(P, opts) {
     if (sid === '*') { ss.forEach(s => (s.effectif || []).forEach(x => ids.add(x))); }
     else (DB.Saisons[sid] && DB.Saisons[sid].effectif || []).forEach(x => ids.add(x));
   }
-  const list = Array.from(ids).filter(player).map(id => {
-    const st = stats(sid, id), ga = st.b + st.pd;
-    return { id, nom: pname(id), mj: st.mj, b: st.b, pd: st.pd, dec: ga, rga: st.mj ? ga / st.mj : 0, am: st.type.amical.mj, pl: st.type.plateau.mj, to: st.type.tournoi.mj, bm: st.mj ? st.b / st.mj : 0, pm: st.mj ? st.pd / st.mj : 0, v: st.v, pctv: st.mj ? Math.round(st.v / st.mj * 100) : 0 };
-  });
   const cat = PCATS[P.cat] ? P.cat : 'gen';
+  let list = Array.from(ids).filter(player).map(id => {
+    const st = stats(sid, id), ga = st.b + st.pd, gk = gkStats(sid, id);
+    return { id, nom: pname(id), mj: st.mj, b: st.b, pd: st.pd, dec: ga, rga: st.mj ? ga / st.mj : 0, am: st.type.amical.mj, pl: st.type.plateau.mj, to: st.type.tournoi.mj, bm: st.mj ? st.b / st.mj : 0, pm: st.mj ? st.pd / st.mj : 0, v: st.v, pctv: st.mj ? Math.round(st.v / st.mj * 100) : 0, gkm: gk.gm, gkmin: gk.min, gkcs: gk.cs, gkga: gk.ga, gkavg: gk.avg };
+  });
+  if (cat === 'gk' && list.some(r => r.gkm > 0)) list = list.filter(r => r.gkm > 0);
   const cols = PCATS[cat].cols.map(k => PCOLS_ALL[k]);
   const k = (P.k === 'nom' || PCOLS_ALL[P.k]) ? P.k : PCATS[cat].def, dir = P.dir;
-  list.sort((a, b) => k === 'nom' ? dir * String(a.nom).localeCompare(b.nom) : dir * (a[k] - b[k]) || (b.dec - a.dec) || String(a.nom).localeCompare(b.nom));
-  const f = (r, c) => c === 'bm' || c === 'pm' || c === 'rga' ? r[c].toFixed(2).replace('.', ',') : c === 'pctv' ? (r.mj ? r.pctv + '%' : '—') : r[c];
+  list.sort((a, b) => k === 'nom' ? dir * String(a.nom).localeCompare(b.nom) : dir * (a[k] - b[k]) || (b.gkcs - a.gkcs) || (b.dec - a.dec) || String(a.nom).localeCompare(b.nom));
+  const f = (r, c) => c === 'bm' || c === 'pm' || c === 'rga' ? r[c].toFixed(2).replace('.', ',') : c === 'gkavg' ? (r.gkm ? r.gkavg.toFixed(1).replace('.', ',') : '—') : c === 'gkmin' ? (r.gkm ? r.gkmin + '\'' : '—') : c === 'pctv' ? (r.mj ? r.pctv + '%' : '—') : r[c];
   let h = opts.noTitle ? '' : '<div class="lbl-row" style="margin-top:6px"><p class="lbl">Statistiques des joueurs</p></div>';
   if (!opts.noSeasonBar) h += '<div class="scroll-x">' + ss.map(s => '<button type="button" class="chip' + (s.id === sid ? ' on' : '') + '" data-a="palTSeason" data-id="' + s.id + '">' + esc(s.libelle) + '</button>').join('') + '<button type="button" class="chip' + (sid === '*' ? ' on' : '') + '" data-a="palTSeason" data-id="*">Toutes</button></div>';
   h += '<div class="scroll-x">' + Object.keys(PCATS).map(ck => '<button type="button" class="chip' + (ck === cat ? ' on' : '') + '" data-a="palCat" data-k="' + ck + '">' + PCATS[ck].lbl + '</button>').join('') + '</div>';
