@@ -187,19 +187,19 @@ function badgesFullOf(pid, sid) {
     out.soulier = { ok: boots.length > 0, count: boots.length, badge: boots.length > 1 ? '×' + boots.length : '', s: boots.map(e => e.titre).join(', '), tier: 'leg', ev: boots };
 
     const quads = pm.filter(r => r.x.b >= 4);
-    out.quad = { ok: quads.length > 0, count: quads.length, badge: quads.length > 1 ? '×' + quads.length : '', s: quads.length === 1 ? 'vs ' + (quads[0].m.adversaire || '?') : quads.length + ' matchs à 4+ buts', tier: 'leg', ms: quads };
+    out.quad = { ok: quads.length > 0, count: quads.length, badge: quads.length > 1 ? '×' + quads.length : '', s: !quads.length ? '' : quads.length === 1 ? 'vs ' + (quads[0].m.adversaire || '?') : quads.length + ' matchs à 4+ buts', tier: 'leg', ms: quads };
 
     const trips = pm.filter(r => r.x.b >= 3);
-    out.trip = { ok: trips.length > 0, count: trips.length, badge: trips.length > 1 ? '×' + trips.length : '', s: trips.length === 1 ? 'vs ' + (trips[0].m.adversaire || '?') : trips.length + ' matchs à 3+ buts', tier: 'leg', ms: trips };
+    out.trip = { ok: trips.length > 0, count: trips.length, badge: trips.length > 1 ? '×' + trips.length : '', s: !trips.length ? '' : trips.length === 1 ? 'vs ' + (trips[0].m.adversaire || '?') : trips.length + ' matchs à 3+ buts', tier: 'leg', ms: trips };
 
     const doubs = pm.filter(r => r.x.b >= 2);
-    out.doub = { ok: doubs.length > 0, count: doubs.length, badge: doubs.length > 1 ? '×' + doubs.length : '', s: doubs.length === 1 ? 'vs ' + (doubs[0].m.adversaire || '?') : doubs.length + ' matchs à 2+ buts', tier: 'gold', ms: doubs };
+    out.doub = { ok: doubs.length > 0, count: doubs.length, badge: doubs.length > 1 ? '×' + doubs.length : '', s: !doubs.length ? '' : doubs.length === 1 ? 'vs ' + (doubs[0].m.adversaire || '?') : doubs.length + ' matchs à 2+ buts', tier: 'gold', ms: doubs };
 
     const dblP = pm.filter(r => r.x.pd >= 2);
-    out.dblp = { ok: dblP.length > 0, count: dblP.length, badge: dblP.length > 1 ? '×' + dblP.length : '', s: dblP.length === 1 ? 'vs ' + (dblP[0].m.adversaire || '?') : dblP.length + ' matchs à 2+ passes D', tier: 'gold', ms: dblP };
+    out.dblp = { ok: dblP.length > 0, count: dblP.length, badge: dblP.length > 1 ? '×' + dblP.length : '', s: !dblP.length ? '' : dblP.length === 1 ? 'vs ' + (dblP[0].m.adversaire || '?') : dblP.length + ' matchs à 2+ passes D', tier: 'gold', ms: dblP };
 
     const comp = pm.filter(r => r.x.b >= 1 && r.x.pd >= 1);
-    out.comp = { ok: comp.length > 0, count: comp.length, badge: comp.length > 1 ? '×' + comp.length : '', s: comp.length === 1 ? 'vs ' + (comp[0].m.adversaire || '?') : comp.length + ' fois buteur & passeur', tier: 'gold', ms: comp };
+    out.comp = { ok: comp.length > 0, count: comp.length, badge: comp.length > 1 ? '×' + comp.length : '', s: !comp.length ? '' : comp.length === 1 ? 'vs ' + (comp[0].m.adversaire || '?') : comp.length + ' fois buteur & passeur', tier: 'gold', ms: comp };
 
     let run = [], top = [], runsCount = 0;
     pm.forEach(r => {
@@ -209,7 +209,7 @@ function badgesFullOf(pid, sid) {
     out.serie = { ok: top.length >= 2, count: top.length >= 2 ? top.length : 0, badge: top.length >= 2 ? top.length + '×' : '', s: top.length >= 2 ? top.length + ' matchs de suite avec 1+ but' : '', tier: top.length >= 3 ? 'leg' : 'gold', ms: top, isStreak: true };
 
     const cs = pm.filter(r => isGkMatch(r.m, pid) && score(r.m).c === 0);
-    out.cs = { ok: cs.length > 0, count: cs.length, badge: cs.length > 1 ? '×' + cs.length : '', s: cs.length === 1 ? '0 but encaissé vs ' + (cs[0].m.adversaire || '?') : cs.length + ' matchs sans but encaissé', tier: 'gold', ms: cs };
+    out.cs = { ok: cs.length > 0, count: cs.length, badge: cs.length > 1 ? '×' + cs.length : '', s: !cs.length ? '' : cs.length === 1 ? '0 but encaissé vs ' + (cs[0].m.adversaire || '?') : cs.length + ' matchs sans but encaissé', tier: 'gold', ms: cs };
 
     const firstB = pm.find(r => r.x.b > 0);
     out.firstb = { ok: !!firstB, count: firstB ? 1 : 0, badge: '', t: sid === '*' ? '1er but' : '1er but saison', s: firstB ? fdate(firstB.e.date) + ' vs ' + (firstB.m.adversaire || '?') : '', tier: 'up', ms: firstB ? [firstB] : [] };
