@@ -1,6 +1,6 @@
 /* Dans la Lucarne : données, synchronisation avec le Google Sheet, outils communs */
 'use strict';
-const VERSION_APP = '4.7';
+const VERSION_APP = '5.0';
 const API_URL = ((window.PFT_CONFIG || {}).apiUrl || '').trim();
 const TABLES = ['Reglages', 'Saisons', 'Joueurs', 'Rencontres', 'Matchs', 'Buts', 'Images', 'Parents', 'Propositions'];
 
@@ -40,16 +40,21 @@ function wipeLocal() {
   rebuildDb();
 }
 let INIT_LIVE_MID = '';
+let INIT_LINK = null;
 (function readLink() {
   const src = location.hash + '&' + location.search;
   const lv = /[#&?]live=([A-Za-z0-9_-]+)/.exec(src);
-  if (lv) INIT_LIVE_MID = lv[1];
+  const ev = /[#&?]event=([A-Za-z0-9_-]+)/.exec(src);
+  const pr = /[#&?]props(?:[&#?]|$)/.test(src);
+  if (lv) { INIT_LIVE_MID = lv[1]; INIT_LINK = { type: 'live', id: lv[1] }; }
+  else if (ev) { INIT_LINK = { type: 'event', id: ev[1] }; }
+  else if (pr) { INIT_LINK = { type: 'props', id: '' }; }
   const m = /[#&?]cle=([A-Za-z0-9]{64})/.exec(src);
   if (m) {
     if (CODE && CODE !== m[1]) { try { Object.keys(localStorage).filter(k => k.indexOf('pft:') === 0 && k !== 'pft:dev').forEach(k => localStorage.removeItem(k)); } catch (e) {} SERVER = null; OUTBOX = []; ME = null; }
     CODE = m[1]; LS.set('code', CODE);
     try { history.replaceState(null, '', location.pathname); } catch (e) {}
-  } else if (lv) {
+  } else if (lv || ev || pr) {
     try { history.replaceState(null, '', location.pathname); } catch (e) {}
   }
 })();
@@ -59,12 +64,12 @@ const isCoach = () => userRole() === 'coach';
 const isAdmin = () => userRole() === 'admin';
 const canManage = () => isAdmin() || isCoach();
 /* actions permises en consultation parent (les autres sont cachées et bloquées ; le script refuse aussi) */
-const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'listFilter', 'listSeason', 'mTab', 'openEvent', 'openMatch', 'openLiveScore', 'lsTab', 'lsRefresh', 'lsSound', 'lsWake', 'lsReplay', 'lsAudioUnlock', 'palSeason', 'palSort', 'palTSeason', 'palCat', 'palTab', 'palBView', 'palBPick', 'palBInfo', 'palBStep', 'palBList', 'shareImg', 'shareTxt', 'shareCompo', 'shareFiche', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'medOpen', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut', 'themeToggle', 'seasonOptOut', 'seasonBarClose', 'seasonBarGo', 'cView', 'sqView', 'sqPoste', 'playMatchHl', 'playEventHl', 'redacOpen', 'redacShare']);
+const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'listFilter', 'listSeason', 'mTab', 'openEvent', 'openMatch', 'openLiveScore', 'lsTab', 'lsRefresh', 'lsSound', 'lsWake', 'lsReplay', 'lsAudioUnlock', 'palSeason', 'palSort', 'palTSeason', 'palCat', 'palTab', 'palBView', 'palBPick', 'palBInfo', 'palBStep', 'palBList', 'shareImg', 'shareTxt', 'shareCompo', 'shareFiche', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'medOpen', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut', 'themeToggle', 'seasonOptOut', 'seasonBarClose', 'seasonBarGo', 'cView', 'sqView', 'sqPoste', 'playMatchHl', 'playEventHl', 'redacOpen', 'redacShare', 'pushEnable', 'pushDisable', 'pushTest', 'pushDismiss', 'pushGuide']);
 const RO_SCREENS = new Set(['home', 'list', 'event', 'match', 'live', 'livescore', 'squad', 'fiche', 'palmares', 'settings', 'welcome', 'acces']);
 /* écrans et actions réservés exclusivement à l'administrateur (refusés au Coach comme au Parent) */
 const ADMIN_ONLY_SCREENS = new Set(['setup', 'endSeason', 'parents', 'props', 'themes']);
-const ADMIN_ONLY_ACT = new Set(['setSuivi', 'pAdd', 'pSend', 'pAcc', 'pRole', 'pAdm', 'pDel', 'pKids', 'propOk', 'propNo', 'szPrev', 'szSave', 'szReset', 'demoLive', 'demoSim', 'demoReplay']);
-let SYNC = { busy: false, last: LS.get('lastSync', 0), error: '', sheetUrl: LS.get('sheetUrl', '') };
+const ADMIN_ONLY_ACT = new Set(['setSuivi', 'pAdd', 'pSend', 'pAcc', 'pRole', 'pAdm', 'pDel', 'pKids', 'propOk', 'propNo', 'szPrev', 'szSave', 'szReset', 'demoLive', 'demoSim', 'demoReplay', 'pushMuteToggle']);
+let SYNC = { busy: false, last: LS.get('lastSync', 0), error: '', sheetUrl: LS.get('sheetUrl', ''), pushStats: LS.get('pushStats', null) };
 
 function emptyDb() { const d = {}; TABLES.forEach(t => d[t] = {}); return d; }
 let DBV = 0; // version des données (pour les index et les calculs mémorisés)
@@ -161,6 +166,7 @@ async function flush() {
     OUTBOX = OUTBOX.filter(o => !done.includes(o));
     if (refused) LS.set('rejected', REJECTED);
     if (res.sheetUrl && res.sheetUrl !== SYNC.sheetUrl) { SYNC.sheetUrl = res.sheetUrl; LS.set('sheetUrl', res.sheetUrl); }
+    if (res.pushStats) { SYNC.pushStats = res.pushStats; LS.set('pushStats', res.pushStats); }
     SYNC.version = res.version || '1.1';
     if (res.moi) { const was = JSON.stringify(ME); ME = res.moi; if (JSON.stringify(ME) !== was) { LS.set('me', ME); setTimeout(refresh, 0); } }
     const str = JSON.stringify(res.tables), changed = str !== SERVER_STR;
@@ -937,3 +943,144 @@ const ICON = {
   star: '<svg viewBox="0 0 24 24"><path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3-4.6-4.4 6.3-.9z" fill="currentColor"/></svg>',
   shield: '<svg viewBox="0 0 24 24" class="ic"><path d="M12 3l7 3v5.5c0 4.6-3 8-7 9.5-4-1.5-7-4.9-7-9.5V6z"/></svg>'
 };
+
+/* ---------- V5.0 : Notifications Web Push (Firebase Cloud Messaging) ---------- */
+const NOTIF_LIST = [
+  ['kickoff', '🔴 Coup d\'envoi', 'Dès qu\'un match démarre, pour ouvrir le Score en direct en 1 tap.', true, false],
+  ['result', '🏁 Résultat final', 'Score final, buteurs et accès direct au résumé & Highlights.', true, false],
+  ['kid', '⭐ Actions de mon enfant', 'Quand ton enfant marque, fait une passe décisive, entre en jeu ou passe gardien.', true, false],
+  ['goals', '⚽ Tous les buts en direct', 'Chaque but du match en temps réel (désactivé par défaut pour éviter trop d\'alertes en tournoi).', false, false],
+  ['event', '🏆 Fin de plateau / tournoi', 'Bilan complet de la journée et Film du tournoi prêts à voir.', true, false],
+  ['a_photo', '📸 Photo proposée', 'Quand un parent propose une photo de son enfant à valider.', true, true]
+];
+const PUSH_CFG = window.PFT_CONFIG || {};
+const FB_CFG = PUSH_CFG.firebase || {};
+const VAPID_KEY = (PUSH_CFG.vapidKey || '').trim();
+const isIOSDevice = () => /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+const pushConfigured = () => !!(FB_CFG.apiKey && FB_CFG.projectId && FB_CFG.messagingSenderId && FB_CFG.appId && VAPID_KEY);
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const pushToken = () => LS.get('pushToken', '') || '';
+const pushPerm = () => (typeof Notification !== 'undefined' && Notification.permission) ? Notification.permission : 'default';
+const pushOn = () => !!pushToken() && pushPerm() === 'granted';
+const pushMuted = () => reg('push_mute') === 'oui';
+function pushDeviceLabel() {
+  const ua = navigator.userAgent || '';
+  if (isIOSDevice()) return 'iPhone / iPad';
+  if (/pixel/i.test(ua)) return 'Android (Pixel)';
+  if (/android/i.test(ua)) return 'Android';
+  return 'Ordinateur';
+}
+function pushPrefs() {
+  const raw = LS.get('pushPrefs', {}) || {};
+  const p = {};
+  NOTIF_LIST.forEach(([k, , , def]) => { p[k] = typeof raw[k] === 'boolean' ? raw[k] : def; });
+  return p;
+}
+function setPushPref(k, v) {
+  const p = pushPrefs();
+  p[k] = !!v;
+  LS.set('pushPrefs', p);
+  syncPush();
+}
+let _fbReady = null;
+function loadFirebase() {
+  if (_fbReady) return _fbReady;
+  const add = src => new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = res;
+    s.onerror = () => rej(new Error('Impossible de charger Firebase (vérifie la connexion).'));
+    document.head.appendChild(s);
+  });
+  _fbReady = add('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js')
+    .then(() => add('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js'))
+    .then(() => { if (!firebase.apps.length) firebase.initializeApp(FB_CFG); return firebase.messaging(); });
+  _fbReady.catch(() => { _fbReady = null; });
+  return _fbReady;
+}
+async function getPushToken() {
+  const messaging = await loadFirebase();
+  const reg = await navigator.serviceWorker.ready;
+  return messaging.getToken({ vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
+}
+async function syncPush() {
+  const t = pushToken();
+  if (!t || !API_URL || !CODE || pushPerm() !== 'granted') return false;
+  try {
+    await api('registerPush', [CODE, t, { prefs: pushPrefs(), appareil: pushDeviceLabel() }], 15000);
+    return true;
+  } catch (e) { return false; }
+}
+async function enablePush() {
+  if (!pushConfigured()) {
+    toast('Les notifications ne sont pas encore configurées par l\'administrateur.');
+    return false;
+  }
+  if (!pushSupported()) {
+    toast(isIOSDevice()
+      ? 'Sur iPhone : ajoute d\'abord l\'appli sur l\'écran d\'accueil (Safari › Partager), puis rouvre-la.'
+      : 'Ce navigateur ne gère pas les notifications.');
+    return false;
+  }
+  if (pushPerm() === 'denied') {
+    toast('Notifications bloquées dans les réglages du téléphone : autorise-les pour Chrome / Dans la Lucarne.');
+    return false;
+  }
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') {
+      toast('Notifications refusées. Tu pourras les activer dans les réglages du téléphone.');
+      return false;
+    }
+    const t = await getPushToken();
+    if (!t) throw new Error('Aucun jeton reçu de Firebase.');
+    LS.set('pushToken', t);
+    LS.set('pushDate', Date.now());
+    LS.del('pushDismiss');
+    const r = await api('registerPush', [CODE, t, { prefs: pushPrefs(), appareil: pushDeviceLabel() }], 20000);
+    toast(r && r.pushReady === false
+      ? '🔔 Activé sur ce téléphone (clé serveur Firebase à terminer).'
+      : '🔔 Notifications activées ! Tu seras prévenu au coup d\'envoi.');
+    render();
+    return true;
+  } catch (e) {
+    toast('Activation impossible : ' + (e && e.message || e));
+    return false;
+  }
+}
+async function disablePush() {
+  const t = pushToken();
+  try { if (t && API_URL && CODE) await api('unregisterPush', [CODE, t], 15000); } catch (e) {}
+  try { if (pushConfigured()) { const m = await loadFirebase(); await m.deleteToken(); } } catch (e) {}
+  LS.del('pushToken');
+  toast('Notifications désactivées sur ce téléphone.');
+  render();
+}
+async function testPush() {
+  const t = pushToken();
+  if (!t) return toast('Active d\'abord les notifications sur ce téléphone.');
+  toast('Envoi de la notification test…');
+  try {
+    await api('testPush', [CODE, t], 20000);
+    toast('✅ Notification test envoyée ! Vérifie ta barre de notifications.');
+  } catch (e) {
+    toast('Test impossible : ' + (e && e.message || e));
+  }
+}
+function pushHomeBanner() {
+  if (!pushConfigured() || pushOn()) return '';
+  const dis = LS.get('pushDismiss', 0);
+  if (dis && Date.now() - dis < 14 * 864e5) return '';
+  const needIOS = isIOSDevice() && !pushSupported();
+  return '<div class="push-ban">' +
+    '<div class="push-ban-top"><span class="push-ban-ic">🔔</span><div class="push-ban-txt">' +
+    '<b>Ne rate aucun match !</b>' +
+    '<p>' + (needIOS
+      ? 'Sur iPhone : ajoute d\'abord l\'appli à l\'écran d\'accueil (Partager › Sur l\'écran d\'accueil) pour recevoir les alertes.'
+      : 'Reçois une alerte au coup d\'envoi pour suivre le Score en direct, et le score final dès la fin du match.') + '</p></div></div>' +
+    '<div class="row" style="gap:8px">' +
+    (needIOS
+      ? '<button type="button" class="btn" style="min-height:42px;font-size:15px" data-a="pushGuide">Voir comment faire</button>'
+      : '<button type="button" class="btn" style="min-height:42px;font-size:15px" data-a="pushEnable">🔔 Activer les alertes</button>') +
+    '<button type="button" class="btn2" style="flex:none;width:auto;min-height:42px;padding:0 14px;font-size:14px" data-a="pushDismiss">Plus tard</button>' +
+    '</div></div>';
+}

@@ -787,7 +787,89 @@ function bindDisplayToggles() {
     if (s.checked) LS.del('saisonOff'); else LS.set('saisonOff', SEASON_RAW.id);
     seasonChanged();
   };
+  bindPushToggles();
 }
+function pushSettingsCard(adm) {
+  const cfg = pushConfigured(), sup = pushSupported(), on = pushOn(), perm = pushPerm();
+  const prefs = pushPrefs(), muted = pushMuted(), ps = SYNC.pushStats;
+  const pill = !cfg
+    ? '<span class="push-pill warn">À configurer</span>'
+    : on
+      ? '<span class="push-pill on">● Activées</span>'
+      : perm === 'denied'
+        ? '<span class="push-pill warn">Bloquées</span>'
+        : '<span class="push-pill off">Désactivées</span>';
+  let h = '<div class="card"><div class="lbl-row"><p class="lbl">🔔 Notifications</p>' + pill + '</div>';
+  if (!cfg) {
+    h += '<p class="mu">' + (adm
+      ? 'Ajoute les identifiants publics Firebase dans <b>config.js</b> (et la clé serveur dans Apps Script) pour activer les alertes push pour tous les parents.'
+      : 'Les notifications ne sont pas encore activées par l\'organisateur.') + '</p>';
+  } else if (!sup) {
+    h += '<div class="push-ios">' + (isIOSDevice()
+      ? '<b>🍏 Mode d\'emploi iPhone</b><br>Apple impose d\'installer l\'appli pour activer les notifications : ouvre ce site dans <b>Safari</b>, touche <b>Partager</b> puis <b>Sur l\'écran d\'accueil</b>, et rouvre l\'appli depuis ton écran d\'accueil.'
+      : 'Ce navigateur ne prend pas en charge les notifications Web Push. Utilise Chrome sur Android ou Safari installé sur iPhone.') + '</div>';
+  } else {
+    if (on) {
+      h += '<p class="mu">Actives sur ce téléphone (' + esc(pushDeviceLabel()) + '). Choisis les alertes que tu veux recevoir :</p>';
+      NOTIF_LIST.forEach(([k, lbl, desc, , adminOnly]) => {
+        if (adminOnly && !adm) return;
+        if (k === 'kid' && !isParent() && !suiviId()) return;
+        const kidsLbl = isParent() ? myKids().map(pname).filter(Boolean) : (suiviId() ? [pname(suiviId())].filter(Boolean) : []);
+        const kidSub = k === 'kid' && kidsLbl.length
+          ? 'Quand ' + kidsLbl.join(' ou ') + ' marque, fait une passe D, entre en jeu ou passe gardien.'
+          : desc;
+        h += '<div class="rg-row"><div><b>' + esc(lbl) + '</b><small>' + esc(kidSub) + '</small></div>' +
+          '<label class="tgl"><input type="checkbox" class="rg-push-pref" data-k="' + esc(k) + '"' + (prefs[k] ? ' checked' : '') + '><i></i></label></div>';
+      });
+      h += '<div class="row" style="gap:8px;margin-top:4px">' +
+        '<button type="button" class="btn2" style="flex:1" data-a="pushTest">🔔 Envoyer un test</button>' +
+        '<button type="button" class="btn2 danger" style="flex:none;width:auto;padding:0 14px" data-a="pushDisable">Couper</button></div>';
+    } else {
+      h += '<p class="mu">' + (perm === 'denied'
+        ? 'Les notifications sont bloquées par ton téléphone. Autorise-les dans <b>Paramètres › Applications › Chrome / Dans la Lucarne › Notifications</b>, puis réessaie.'
+        : 'Reçois une alerte automatique au coup d\'envoi pour suivre le Score en direct, au score final et lors des actions de ton enfant.') + '</p>';
+      h += '<button type="button" class="btn" data-a="pushEnable">🔔 Activer les notifications</button>';
+    }
+  }
+  if (adm) {
+    h += '<div class="push-adm">';
+    if (ps) {
+      const det = [ps.parents ? ps.parents + ' parent' + (ps.parents > 1 ? 's' : '') : '', ps.coachs ? ps.coachs + ' coach' + (ps.coachs > 1 ? 's' : '') : '', ps.admins ? ps.admins + ' admin' + (ps.admins > 1 ? 's' : '') : ''].filter(Boolean).join(' · ');
+      h += '<div class="push-adm-row"><span>Téléphones abonnés</span><b>' + ps.total + '</b></div>' +
+        (det ? '<p class="mu" style="margin:-4px 0 2px">' + esc(det) + '</p>' : '') +
+        '<p class="mu" style="margin:0">Serveur Firebase : <b style="color:' + (ps.ready ? 'var(--win)' : '#FFC46B') + '">' + (ps.ready ? 'Prêt' : 'Clé serveur à installer dans Apps Script') + '</b></p>';
+    }
+    h += '<div class="rg-row" style="border-top:' + (ps ? '1px solid var(--line2);padding-top:8px' : '0') + '"><div><b>🔕 Mode silencieux global</b><small>Coupe temporairement tous les envois (pratique pour un test ou un rattrapage)</small></div>' +
+      '<label class="tgl"><input type="checkbox" id="rgPushMute"' + (muted ? ' checked' : '') + '><i></i></label></div>';
+    h += '</div>';
+  }
+  h += '</div>';
+  return h;
+}
+function bindPushToggles() {
+  $$('.rg-push-pref').forEach(cb => {
+    cb.onchange = () => { setPushPref(cb.dataset.k, cb.checked); toast('Préférence enregistrée'); };
+  });
+  const mt = $('#rgPushMute');
+  if (mt) mt.onchange = () => {
+    commit([put('Reglages', { id: 'push_mute', valeur: mt.checked ? 'oui' : 'non' })]);
+    toast(mt.checked ? '🔕 Mode silencieux activé (aucune notif ne partira)' : '🔔 Envois automatiques réactivés');
+  };
+}
+ACT.pushEnable = () => enablePush();
+ACT.pushDisable = () => disablePush();
+ACT.pushTest = () => testPush();
+ACT.pushDismiss = () => { LS.set('pushDismiss', Date.now()); render(); };
+ACT.pushGuide = () => {
+  openSheet('<h2>🍏 Activer sur iPhone</h2>' +
+    '<div class="bg-rule"><b>Pourquoi cette étape ?</b><span>Sur iPhone, Apple autorise les notifications uniquement pour les applications ajoutées à l\'écran d\'accueil.</span></div>' +
+    '<div class="tbl">' +
+    '<div class="tr"><span class="cd" style="width:28px;font-size:20px;color:var(--c2)">1</span><span style="flex:1">Ouvre ton lien personnel dans <b>Safari</b>.</span></div>' +
+    '<div class="tr"><span class="cd" style="width:28px;font-size:20px;color:var(--c2)">2</span><span style="flex:1">Touche le bouton <b>Partager</b> (carré avec flèche vers le haut) en bas.</span></div>' +
+    '<div class="tr"><span class="cd" style="width:28px;font-size:20px;color:var(--c2)">3</span><span style="flex:1">Choisis <b>Sur l\'écran d\'accueil</b> puis <b>Ajouter</b>.</span></div>' +
+    '<div class="tr"><span class="cd" style="width:28px;font-size:20px;color:var(--c2)">4</span><span style="flex:1">Ouvre <b>Dans la Lucarne</b> depuis ton écran d\'accueil et touche <b>Activer les alertes</b> !</span></div>' +
+    '</div><button type="button" class="btn" data-a="sheetClose">Compris</button>');
+};
 SCREENS.settings = () => {
   if (isParent()) return parentSettings();
   if (isCoach()) return coachSettings();
@@ -796,6 +878,7 @@ SCREENS.settings = () => {
   h += '<div class="main">';
   if (!isStandalone()) h += installCard(false);
   h += displaySettingsCard(true);
+  h += pushSettingsCard(true);
   h += '<div class="card"><p class="lbl">Club</p><div class="row">' + (lg ? '<img src="' + lg + '" alt="" style="width:50px;height:50px;object-fit:contain">' : '') + '<div style="flex:1"><div class="cd" style="font-size:20px">' + esc(S.club) + '</div><p class="mu">' + esc([S.abrev, S.categorie].filter(Boolean).join(' · ')) + '</p></div><span class="sw" style="background:var(--c1)"></span><span class="sw" style="background:var(--c2)"></span></div>' +
     '<button type="button" class="btn2" data-a="go" data-s="setup" data-p=\'{"edit":1}\'>Modifier ou changer de club</button><p class="mu">Logo, couleurs, nom et abréviation de la saison en cours. Les saisons passées gardent leur logo dans le Palmarès.</p></div>';
   h += '<div class="card"><p class="lbl">Saison</p><div class="lbl-row"><span class="cd" style="font-size:22px">' + esc(S.libelle) + '</span><span style="font-size:13px;font-weight:700;color:var(--win)">En cours</span></div><p class="mu">' + st.mj + ' matchs · ' + eventsOf(S.id).length + ' rencontres</p><button type="button" class="btn" data-a="go" data-s="endSeason">Archiver et démarrer la saison suivante</button></div>';
@@ -864,7 +947,7 @@ ACT.diag = async () => {
   try {
     const r = await api('ping', [CODE], 20000);
     ok = true;
-    lines = [['Script Google', 'répond en ' + ((Date.now() - t0) / 1000).toFixed(1).replace('.', ',') + ' s'], ['Version du script', r.version || '1.0 / 1.1 (à mettre à jour)'], ['Code d\'accès', 'accepté']];
+    lines = [['Script Google', 'répond en ' + ((Date.now() - t0) / 1000).toFixed(1).replace('.', ',') + ' s'], ['Version du script', r.version || '1.0 / 1.1 (à mettre à jour)'], ['Code d\'accès', 'accepté'], ['Serveur notifications', r.pushReady ? 'Prêt (Firebase OK)' : 'En attente de clé Firebase']];
   } catch (e) { lines = [['Problème', e.message], ['Délai', ((Date.now() - t0) / 1000).toFixed(1).replace('.', ',') + ' s']]; }
   lines.push(['En attente d\'envoi', String(OUTBOX.length)], ['Refusées', String(REJECTED.length)], ['Dernier envoi réussi', SYNC.last ? new Date(SYNC.last).toLocaleString('fr-FR') : 'jamais'], ['Appli', 'version ' + VERSION_APP]);
   if (SYNC.error) lines.push(['Dernière erreur', SYNC.error]);
@@ -878,6 +961,7 @@ function coachSettings() {
   h += '<div class="main">';
   if (!isStandalone()) h += installCard(false);
   h += displaySettingsCard(false);
+  h += pushSettingsCard(false);
   h += '<div class="card"><div class="lbl-row"><p class="lbl">Accès Coach</p><span class="badge" style="background:var(--win);color:#08311A">Coach</span></div>' +
     '<p class="mu">Connecté en tant que coach de <b>' + esc([S.club, S.categorie].filter(Boolean).join(' · ') || 'l\'équipe') + '</b>' + (ME && ME.nom ? ' (' + esc(ME.nom) + ')' : '') + '.</p>' +
     '<p class="mu">Tu peux ajouter, modifier ou supprimer les rencontres et matchs, gérer les compositions, le direct et l\'effectif, et consulter tout le palmarès. Les réglages du club, des saisons et des accès restent réservés à l\'administrateur.</p></div>';
@@ -895,6 +979,7 @@ function parentSettings() {
   h += '<div class="main">';
   if (!isStandalone()) h += installCard(false);
   h += displaySettingsCard(false);
+  h += pushSettingsCard(false);
   h += '<div class="card"><p class="lbl">' + (kids.length > 1 ? 'Mes enfants' : 'Mon enfant') + '</p>' + (kids.length ? kids.map(k => '<button type="button" class="it" data-a="kidSwitch" data-id="' + k + '"><span class="grow" style="font-weight:700">' + esc(pname(k)) + '</span>' + (k === suiviId() ? '<span style="color:var(--c2);font-weight:700">Affiché</span>' : '<span class="mu">Afficher</span>') + '</button>').join('') : '<p class="mu">Pas encore choisi.</p>') +
     '<button type="button" class="btn2" data-a="go" data-s="welcome">' + (kids.length ? 'Modifier' : 'Choisir mon enfant') + '</button></div>';
   h += '<div class="card"><p class="lbl">Accès</p><p class="mu">Tu consultes l\'appli de ' + esc(S.club || 'l\'équipe') + ' avec ton lien personnel' + (ME && ME.nom ? ' (' + esc(ME.nom) + ')' : '') + '. Ne le transfère pas : il ne marche que sur 2 téléphones.</p><div class="row"><span id="syncDot" class="syncdot ' + syncState() + '"></span><p class="mu" id="syncTxt" style="flex:1">' + esc(syncText()) + '</p></div><button type="button" class="btn2" data-a="diag">Tester la connexion</button></div>';
@@ -903,7 +988,9 @@ function parentSettings() {
 }
 ACT.kidSwitch = (el, d) => { LS.set('kid', d.id); render(); };
 ACT.accOut = async () => {
-  if (!await confirmBox('Se déconnecter ?', 'Ce téléphone oubliera le code administrateur. Il faudra le retaper pour revenir.', 'Se déconnecter', true)) { render(); return; }
+  if (!await confirmBox('Se déconnecter ?', 'Ce téléphone oubliera le code d\'accès. Il faudra le retaper pour revenir.', 'Se déconnecter', true)) { render(); return; }
+  try { const t = pushToken(); if (t && API_URL && CODE) await api('unregisterPush', [CODE, t], 6000); } catch (e) {}
+  LS.del('pushToken');
   CODE = ''; LS.del('code'); ME = null; LS.del('me'); NAV = [{ s: 'acces', p: {} }]; render();
 };
 
@@ -956,6 +1043,7 @@ function setKids(list) {
   if (!ME || !ME.id) return toast('Accès en cours de vérification, réessaie dans un instant.');
   commit([put('Parents', { id: ME.id, enfants: list })]);
   ME.enfants = list; LS.set('me', ME);
+  if (typeof syncPush === 'function') syncPush();
 }
 ACT.kidOk = () => {
   const k = myKids();
@@ -1511,26 +1599,66 @@ function distinctionSheet(e) {
   draw();
 }
 /* ---------- démarrage ---------- */
+function openDeepLinkHash(hash) {
+  const src = String(hash || '');
+  const lv = /[#&?]live=([A-Za-z0-9_-]+)/.exec(src);
+  if (lv) { INIT_LIVE_MID = lv[1]; INIT_LINK = { type: 'live', id: lv[1] }; }
+  else {
+    const ev = /[#&?]event=([A-Za-z0-9_-]+)/.exec(src);
+    if (ev) INIT_LINK = { type: 'event', id: ev[1] };
+    else if (/[#&?]props(?:[&#?]|$)/.test(src)) INIT_LINK = { type: 'props', id: '' };
+  }
+  if (!openLiveDeepLink() && API_URL && CODE) flushSoon(50);
+}
 function openLiveDeepLink() {
-  if (typeof INIT_LIVE_MID === 'undefined' || !INIT_LIVE_MID) return false;
-  const m = DB.Matchs[INIT_LIVE_MID];
-  if (!m) return false;
-  INIT_LIVE_MID = '';
-  NAV = [{ s: 'home', p: {} }, { s: m.statut === 'en_cours' ? 'livescore' : 'match', p: { mid: m.id, t: m.statut === 'en_cours' ? 'direct' : 'tl' } }];
-  try { history.replaceState({ n: 1 }, ''); history.pushState({ n: 2 }, ''); } catch (e) {}
-  render();
-  return true;
+  const lnk = (typeof INIT_LINK !== 'undefined' && INIT_LINK) ? INIT_LINK : (typeof INIT_LIVE_MID !== 'undefined' && INIT_LIVE_MID ? { type: 'live', id: INIT_LIVE_MID } : null);
+  if (!lnk) return false;
+  if (lnk.type === 'live') {
+    const m = DB.Matchs[lnk.id];
+    if (!m) return false;
+    INIT_LIVE_MID = ''; INIT_LINK = null;
+    NAV = [{ s: 'home', p: {} }, { s: m.statut === 'en_cours' ? 'livescore' : 'match', p: { mid: m.id, t: m.statut === 'en_cours' ? 'direct' : 'tl' } }];
+    try { history.replaceState({ n: 1 }, ''); history.pushState({ n: 2 }, ''); } catch (e) {}
+    render();
+    return true;
+  }
+  if (lnk.type === 'event') {
+    const e = DB.Rencontres[lnk.id];
+    if (!e) return false;
+    INIT_LINK = null;
+    NAV = [{ s: 'home', p: {} }, { s: 'event', p: { eid: e.id } }];
+    try { history.replaceState({ n: 1 }, ''); history.pushState({ n: 2 }, ''); } catch (e) {}
+    render();
+    return true;
+  }
+  if (lnk.type === 'props' && isAdmin()) {
+    INIT_LINK = null;
+    NAV = [{ s: 'home', p: {} }, { s: 'props', p: {} }];
+    try { history.replaceState({ n: 1 }, ''); history.pushState({ n: 2 }, ''); } catch (e) {}
+    render();
+    return true;
+  }
+  return false;
 }
 (function boot() {
   rebuildDb();
   try { history.replaceState({ n: 1 }, ''); } catch (e) {}
   if (!openLiveDeepLink()) render();
-  if (API_URL && CODE) flush();
+  if (API_URL && CODE) {
+    flush();
+    if (typeof syncPush === 'function' && pushOn()) setTimeout(syncPush, 2500);
+  }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && API_URL && CODE) flush(); });
   window.addEventListener('online', () => flushSoon(500));
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     const had = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register('sw.js').then(r => { try { r.update(); } catch (e) {} }).catch(() => {});
+    /* V5.0 : message du Service Worker lors d'une notification push reçue ou cliquée */
+    navigator.serviceWorker.addEventListener('message', ev => {
+      const msg = ev && ev.data; if (!msg) return;
+      if (msg.type === 'lucarne-push' && API_URL && CODE) flushSoon(150);
+      else if (msg.type === 'lucarne-open' && msg.hash) openDeepLinkHash(msg.hash);
+    });
     /* nouvelle version installée : on recharge une fois pour l'utiliser tout de suite */
     let done = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !done) { done = true; location.reload(); } });

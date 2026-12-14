@@ -709,6 +709,24 @@ textarea.inp{font-family:inherit;font-size:15px;line-height:1.4}
 :root[data-theme="light"] .bg-rule{background:rgba(var(--c1-rgb),.08);border-color:rgba(var(--c1-rgb),.28)}
 .bg-rule b{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--c2)}
 :root[data-theme="light"] .bg-rule b{color:var(--c1)}
+/* V5.0 : Notifications Web Push (bandeau accueil + carte réglages + admin) */
+.push-ban{display:flex;flex-direction:column;gap:10px;padding:13px 15px;border-radius:16px;background:linear-gradient(135deg,rgba(var(--c1-rgb),.26),rgba(var(--c2-rgb),.14));border:1.5px solid rgba(var(--c2-rgb),.45)}
+:root[data-theme="light"] .push-ban{background:linear-gradient(135deg,rgba(var(--c1-rgb),.08),rgba(var(--c2-rgb),.18));border-color:rgba(var(--c1-rgb),.32)}
+.push-ban-top{display:flex;align-items:flex-start;gap:11px}
+.push-ban-ic{width:40px;height:40px;border-radius:12px;background:rgba(var(--c2-rgb),.2);display:grid;place-items:center;font-size:20px;flex:none}
+.push-ban-txt{flex:1;min-width:0}
+.push-ban-txt b{display:block;font-size:15px;line-height:1.25}
+.push-ban-txt p{margin:3px 0 0;font-size:13px;line-height:1.38;color:var(--mu)}
+.push-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:800;letter-spacing:.02em}
+.push-pill.on{background:rgba(76,208,138,.18);color:var(--win);border:1px solid rgba(76,208,138,.42)}
+.push-pill.off{background:var(--s2);color:var(--mu);border:1px solid var(--line)}
+.push-pill.warn{background:rgba(255,196,107,.16);color:#FFC46B;border:1px solid rgba(255,196,107,.4)}
+:root[data-theme="light"] .push-pill.warn{color:#9A5B00;background:#FFF4DC;border-color:#E5B75B}
+.push-ios{padding:10px 12px;border-radius:12px;background:var(--s2);border:1px solid var(--line);font-size:13px;line-height:1.42;color:var(--tx2)}
+.push-adm{display:flex;flex-direction:column;gap:8px;padding:11px 13px;border-radius:13px;background:var(--s2);border:1px solid var(--line)}
+.push-adm-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}
+.push-adm-row b{font-family:var(--cd);font-size:18px;color:var(--c2)}
+:root[data-theme="light"] .push-adm-row b{color:var(--c1)}
 </style>
 </head>
 <body class="notabs">

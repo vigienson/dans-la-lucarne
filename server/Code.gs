@@ -4,36 +4,47 @@
    1. Choisir un code ADMINISTRATEUR ci-dessous (8 caractères ou plus). Il ne va jamais sur GitHub :
       on le tape une seule fois sur son téléphone. Les parents et coachs, eux, reçoivent un lien personnel.
    2. Lancer une fois la fonction « installer » (bouton Exécuter).
-   3. Déployer > Gérer les déploiements > Nouvelle version > Application Web
+   3. (V5.0 Notifications) Dans Paramètres du projet > Propriétés du script, ajouter la propriété
+      FCM_SERVICE_ACCOUNT contenant le JSON du compte de service Firebase (jamais sur GitHub).
+   4. Déployer > Gérer les déploiements > Nouvelle version > Application Web
       (Exécuter en tant que : moi ; Qui peut accéder : Tout le monde).
    ===================================================================== */
 
 const CODE_ACCES = 'A_CHANGER';   // ← Thomas : remplace A_CHANGER par TON code administrateur (8 caractères minimum, garde-le pour toi)
 
 const APP = 'Dans la Lucarne';
-const VERSION_SCRIPT = '4.0';
+const VERSION_SCRIPT = '5.0';
 const DOSSIER_IMAGES = 'Dans la Lucarne - images';
 
 /* Onglets du Google Sheet et leurs colonnes (la 1re colonne est toujours l'identifiant) */
 const TABLES = {
-  Reglages:   ['id', 'valeur', 'majLe'],
-  Saisons:    ['id', 'libelle', 'club', 'abrev', 'categorie', 'couleur1', 'couleur2', 'logo', 'statut', 'debut', 'fin', 'bilan', 'effectif', 'majLe'],
-  Joueurs:    ['id', 'nom', 'numero', 'poste', 'photo', 'photoCadre', 'actif', 'creeLe', 'majLe', 'carte'],
-  Rencontres: ['id', 'saison', 'type', 'titre', 'date', 'heure', 'lieu', 'format', 'duree', 'tab', 'statut', 'creeLe', 'majLe', 'mitemps', 'distinctions', 'orga', 'classement'],
-  Matchs:     ['id', 'rencontre', 'ordre', 'adversaire', 'phase', 'format', 'statut', 'chrono', 'butsPour', 'butsContre', 'tab', 'compo', 'creeLe', 'majLe'],
-  Buts:       ['id', 'match', 'camp', 'minute', 'buteur', 'passeur', 'special', 'creeLe', 'majLe'],
-  Images:     ['id', 'fichier', 'type', 'majLe'],
-  Supprimes:  ['id', 'table', 'supprimeLe'],
-  Parents:    ['id', 'nom', 'jeton', 'enfants', 'admin', 'appareils', 'actif', 'creeLe', 'majLe'],   // admin: 'oui' (Admin) | 'coach' (Coach) | 'non' (Parent)
-  Propositions: ['id', 'joueur', 'parent', 'image', 'cadre', 'statut', 'creeLe', 'majLe']
+  Reglages:     ['id', 'valeur', 'majLe'],
+  Saisons:      ['id', 'libelle', 'club', 'abrev', 'categorie', 'couleur1', 'couleur2', 'logo', 'statut', 'debut', 'fin', 'bilan', 'effectif', 'majLe'],
+  Joueurs:      ['id', 'nom', 'numero', 'poste', 'photo', 'photoCadre', 'actif', 'creeLe', 'majLe', 'carte'],
+  Rencontres:   ['id', 'saison', 'type', 'titre', 'date', 'heure', 'lieu', 'format', 'duree', 'tab', 'statut', 'creeLe', 'majLe', 'mitemps', 'distinctions', 'orga', 'classement'],
+  Matchs:       ['id', 'rencontre', 'ordre', 'adversaire', 'phase', 'format', 'statut', 'chrono', 'butsPour', 'butsContre', 'tab', 'compo', 'creeLe', 'majLe'],
+  Buts:         ['id', 'match', 'camp', 'minute', 'buteur', 'passeur', 'special', 'creeLe', 'majLe'],
+  Images:       ['id', 'fichier', 'type', 'majLe'],
+  Supprimes:    ['id', 'table', 'supprimeLe'],
+  Parents:      ['id', 'nom', 'jeton', 'enfants', 'admin', 'appareils', 'actif', 'creeLe', 'majLe'],   // admin: 'oui' (Admin) | 'coach' (Coach) | 'non' (Parent)
+  Propositions: ['id', 'joueur', 'parent', 'image', 'cadre', 'statut', 'creeLe', 'majLe'],
+  Push:         ['id', 'token', 'parent', 'role', 'enfants', 'prefs', 'appareil', 'dev', 'actif', 'majLe']
 };
-const PRIVES = ['Supprimes'];
-const JSON_COLS = { Rencontres: ['orga'], Saisons: ['bilan', 'effectif'], Joueurs: ['photoCadre'], Matchs: ['chrono', 'tab', 'compo'], Parents: ['enfants', 'appareils'], Propositions: ['cadre'] };
-/* V4.0 : 3 rôles sécurisés côté serveur :
+const PRIVES = ['Supprimes', 'Push'];
+const JSON_COLS = {
+  Rencontres: ['orga'],
+  Saisons: ['bilan', 'effectif'],
+  Joueurs: ['photoCadre'],
+  Matchs: ['chrono', 'tab', 'compo'],
+  Parents: ['enfants', 'appareils'],
+  Propositions: ['cadre'],
+  Push: ['enfants', 'prefs']
+};
+/* V4.0 / V5.0 : 3 rôles sécurisés côté serveur :
    - admin : accès total (code admin ou membre Parents avec admin = 'oui').
    - coach : gestion complète des rencontres, matchs, compos, buts, effectif et photos joueurs (Parents.admin = 'coach'),
              sans accès aux réglages de l'application, du club, des saisons (sauf effectif), ni à la gestion des accès.
-   - parent : consultation seule + choix de son enfant + proposition de photo. */
+   - parent : consultation seule + choix de son enfant + proposition de photo + notifications push personnelles. */
 
 function installer() {
   const ss = SpreadsheetApp.getActive();
@@ -41,11 +52,14 @@ function installer() {
   const def = ss.getSheetByName('Feuille 1') || ss.getSheetByName('Sheet1');
   if (def && ss.getSheets().length > 1 && def.getLastRow() === 0) ss.deleteSheet(def);
   dossier_();
-  Logger.log(CODE_ACCES === 'A_CHANGER' || String(CODE_ACCES).length < 8 ? 'ATTENTION : choisis ton code administrateur ligne 11 (8 caractères minimum).' : 'Dans la Lucarne est prêt.');
+  const fcm = !!fcmCfg_();
+  Logger.log(CODE_ACCES === 'A_CHANGER' || String(CODE_ACCES).length < 8
+    ? 'ATTENTION : choisis ton code administrateur ligne 13 (8 caractères minimum).'
+    : 'Dans la Lucarne v' + VERSION_SCRIPT + ' est prêt. Notifications Firebase : ' + (fcm ? 'CONFIGURÉES' : 'en attente de FCM_SERVICE_ACCOUNT') + '.');
 }
 
 function doGet() {
-  return json_({ ok: true, app: APP, version: VERSION_SCRIPT, message: 'Le serveur Dans la Lucarne répond.' });
+  return json_({ ok: true, app: APP, version: VERSION_SCRIPT, pushReady: !!fcmCfg_(), message: 'Le serveur Dans la Lucarne répond.' });
 }
 
 function doPost(e) {
@@ -54,10 +68,13 @@ function doPost(e) {
   const fn = req.fn, args = req.args || [], dev = String(req.dev || '').slice(0, 64);
   try {
     const moi = qui_(String(args[0] || ''), dev);
-    if (fn === 'ping') return json_({ ok: true, result: { app: APP, version: VERSION_SCRIPT, serverTime: Date.now(), moi: moiPublic_(moi) } });
-    if (fn === 'sync') return json_({ ok: true, result: sync_(args[1] || [], moi) });
+    if (fn === 'ping') return json_({ ok: true, result: { app: APP, version: VERSION_SCRIPT, serverTime: Date.now(), pushReady: !!fcmCfg_(), moi: moiPublic_(moi) } });
+    if (fn === 'sync') return json_({ ok: true, result: sync_(args[1] || [], moi, dev) });
     if (fn === 'image') return json_({ ok: true, result: image_(args[1]) });
     if (fn === 'acces') { if (moi.role !== 'admin') throw new Error('Réservé à l\'administrateur.'); return json_({ ok: true, result: acces_(String(args[1] || ''), String(args[2] || '')) }); }
+    if (fn === 'registerPush') return json_({ ok: true, result: registerPush_(String(args[1] || ''), args[2] || {}, moi, dev) });
+    if (fn === 'unregisterPush') return json_({ ok: true, result: unregisterPush_(String(args[1] || ''), moi, dev) });
+    if (fn === 'testPush') return json_({ ok: true, result: testPush_(String(args[1] || ''), moi) });
     return json_({ ok: false, error: 'Fonction inconnue : ' + fn });
   } catch (err) {
     const m = msg_(err);
@@ -111,10 +128,15 @@ function acces_(pid, action) {
     const H = function (h) { return X.head.indexOf(h); }, r = X.rows[i];
     if (action === 'lien' && !r[H('jeton')]) { r[H('jeton')] = jeton_(); r[H('appareils')] = '[]'; }
     else if (action === 'nouveau' || action === 'retablir') { r[H('jeton')] = jeton_(); r[H('appareils')] = '[]'; r[H('actif')] = 'oui'; }
-    else if (action === 'couper') { r[H('jeton')] = ''; r[H('appareils')] = '[]'; r[H('actif')] = 'non'; }
+    else if (action === 'couper') {
+      r[H('jeton')] = ''; r[H('appareils')] = '[]'; r[H('actif')] = 'non';
+      /* V5.0 : couper l'accès révoque aussi immédiatement ses notifications push */
+      revokePushForParent_(pid, T);
+    }
     else if (action !== 'lien') throw new Error('Action inconnue.');
     r[H('majLe')] = new Date().toISOString();
-    X.dirty = true; write_(X);
+    X.dirty = true;
+    Object.keys(T).forEach(function (t) { if (T[t].dirty) write_(T[t]); });
     return { jeton: action === 'couper' ? '' : r[H('jeton')] };
   } finally { lock.releaseLock(); }
 }
@@ -122,6 +144,7 @@ function acces_(pid, action) {
 /* Contrôle des permissions côté serveur (admin / coach / parent) */
 function droit_(op, moi, T) {
   if (!op || !op.op) return op;
+  if (op.t === 'Push') throw new Error('Accès direct à Push refusé.');
   if (op.op === 'put' && op.t === 'Parents' && op.row) { op.row = Object.assign({}, op.row); delete op.row.jeton; delete op.row.appareils; }
   if (op.op === 'put' && op.t === 'Propositions' && moi.role === 'admin' && op.row) { op.row = { id: op.row.id, statut: op.row.statut }; }
   if (moi.role === 'admin') return op;
@@ -166,12 +189,22 @@ function json_(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
 
-function sync_(ops, moi) {
+function sync_(ops, moi, dev) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(28000)) throw new Error('BUSY');
+  let pushPlan = null;
+  let out = null;
   try {
     const T = {}, res = [];
+    /* V5.0 : capture de l'état avant écriture pour détecter précisément les déclencheurs de notifications */
+    const pre = snapshotForPush_(ops, T);
     ops.forEach(function (op, i) { try { applyOp_(droit_(op, moi, T), T); res[i] = ''; } catch (e) { res[i] = msg_(e); } });
+    /* Si un parent vient de changer ses enfants, on met à jour ses jetons Push */
+    ops.forEach(function (op, i) {
+      if (!res[i] && op && op.op === 'put' && op.t === 'Parents' && op.row && op.row.id && Array.isArray(op.row.enfants)) {
+        syncPushKidsForParent_(String(op.row.id), op.row.enfants.map(String), T);
+      }
+    });
     Object.keys(T).forEach(function (t) {
       if (!T[t].dirty) return;
       try { write_(T[t]); }
@@ -181,12 +214,24 @@ function sync_(ops, moi) {
         delete T[t];
       }
     });
-    const out = { tables: exportPour_(readAll_(T), moi), results: res, version: VERSION_SCRIPT, serverTime: Date.now(), moi: moiPublic_(moi) };
-    if (moi.role === 'admin') out.sheetUrl = SpreadsheetApp.getActive().getUrl();
-    return out;
+    /* Préparer les notifications à envoyer (envoyées juste après libération du verrou pour ne pas ralentir les autres appels) */
+    try { pushPlan = buildPushPlan_(ops, res, pre, T, moi, dev); } catch (e) { pushPlan = null; }
+    out = { tables: exportPour_(readAll_(T), moi), results: res, version: VERSION_SCRIPT, serverTime: Date.now(), moi: moiPublic_(moi) };
+    if (moi.role === 'admin') {
+      out.sheetUrl = SpreadsheetApp.getActive().getUrl();
+      out.pushStats = pushStats_(T);
+    }
   } finally {
     lock.releaseLock();
   }
+  /* Envoi HTTP FCM hors verrou (rapide, en parallèle) + nettoyage éventuel des jetons expirés */
+  if (pushPlan && pushPlan.length) {
+    try {
+      const bad = sendPushBatch_(pushPlan);
+      if (bad.length) cleanupBadTokens_(bad);
+    } catch (e) {}
+  }
+  return out;
 }
 
 function applyOp_(op, T) {
@@ -219,7 +264,7 @@ function write_(X) {
 
 function put_(t, row, T) {
   if (!row || !row.id) return;
-  if (t !== 'Supprimes' && t !== 'Reglages' && supprime_(t, row.id, T)) return;
+  if (t !== 'Supprimes' && t !== 'Reglages' && t !== 'Push' && supprime_(t, row.id, T)) return;
   const X = load_(t, T), jc = JSON_COLS[t] || [], id = String(row.id);
   const i = X.idx[id];
   const cur = i === undefined ? X.head.map(function () { return ''; }) : X.rows[i].slice();
@@ -242,7 +287,7 @@ function put_(t, row, T) {
 function del_(t, id, T) {
   if (!id) return;
   const X = load_(t, T), i = X.idx[String(id)];
-  if (t !== 'Supprimes' && t !== 'Reglages' && !supprime_(t, id, T)) put_('Supprimes', { id: t + ':' + id, table: t, supprimeLe: new Date().toISOString() }, T);
+  if (t !== 'Supprimes' && t !== 'Reglages' && t !== 'Push' && !supprime_(t, id, T)) put_('Supprimes', { id: t + ':' + id, table: t, supprimeLe: new Date().toISOString() }, T);
   if (i === undefined) return;
   if (t === 'Images' && X.rows[i][1]) { try { DriveApp.getFileById(String(X.rows[i][1])).setTrashed(true); } catch (e) {} }
   X.rows.splice(i, 1);
@@ -320,4 +365,602 @@ function sheet_(t) {
     sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold');
   }
   return sh;
+}
+
+/* =====================================================================
+   V5.0 : NOTIFICATIONS WEB PUSH (Firebase Cloud Messaging HTTP v1)
+   ===================================================================== */
+
+function rowObj_(X, i) {
+  if (i === undefined || !X.rows[i]) return null;
+  const r = X.rows[i], jc = JSON_COLS[X.t] || [], o = {};
+  X.head.forEach(function (h, k) {
+    let v = r[k] === undefined ? '' : r[k];
+    if (jc.indexOf(h) >= 0) { try { v = v ? JSON.parse(v) : null; } catch (e) { v = null; } }
+    o[h] = v;
+  });
+  return o;
+}
+
+function fcmCfg_() {
+  const sp = PropertiesService.getScriptProperties();
+  const raw = sp.getProperty('FCM_SERVICE_ACCOUNT') || '';
+  let pid = '', email = '', key = '';
+  if (raw) {
+    try {
+      const j = JSON.parse(raw);
+      pid = String(j.project_id || '');
+      email = String(j.client_email || '');
+      key = String(j.private_key || '');
+    } catch (e) {}
+  }
+  if (!pid) pid = String(sp.getProperty('FCM_PROJECT_ID') || '');
+  if (!email) email = String(sp.getProperty('FCM_CLIENT_EMAIL') || '');
+  if (!key) key = String(sp.getProperty('FCM_PRIVATE_KEY') || '');
+  key = key.replace(/\\n/g, '\n').trim();
+  if (!pid || !email || !key) return null;
+  return { projectId: pid, clientEmail: email, privateKey: key };
+}
+
+function b64url_(bytes) {
+  return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, '');
+}
+
+function fcmAccessToken_(cfg) {
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get('fcm_at');
+  if (cached) return cached;
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64url_(Utilities.newBlob(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).getBytes());
+  const claim = b64url_(Utilities.newBlob(JSON.stringify({
+    iss: cfg.clientEmail,
+    scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    aud: 'https://oauth2.googleapis.com/token',
+    iat: now,
+    exp: now + 3600
+  })).getBytes());
+  const unsigned = head + '.' + claim;
+  const sig = b64url_(Utilities.computeRsaSha256Signature(unsigned, cfg.privateKey));
+  const res = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', {
+    method: 'post',
+    payload: { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: unsigned + '.' + sig },
+    muteHttpExceptions: true
+  });
+  const data = JSON.parse(res.getContentText() || '{}');
+  if (!data.access_token) throw new Error('Jeton Firebase refusé : ' + (data.error_description || data.error || res.getResponseCode()));
+  cache.put('fcm_at', data.access_token, 3000);
+  return data.access_token;
+}
+
+function tokenId_(token) {
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(token));
+  return 'P' + Utilities.base64EncodeWebSafe(digest).replace(/[^A-Za-z0-9]/g, '').slice(0, 20);
+}
+
+function registerPush_(token, opts, moi, dev) {
+  token = String(token || '').trim();
+  if (token.length < 20) throw new Error('Jeton de notification invalide.');
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(28000)) throw new Error('BUSY');
+  try {
+    const T = {}, X = load_('Push', T), H = function (h) { return X.head.indexOf(h); };
+    const id = tokenId_(token);
+    /* Supprime un éventuel ancien jeton du même appareil pour éviter les doublons */
+    if (dev) {
+      const toDel = [];
+      X.rows.forEach(function (r) { if (String(r[0]) !== id && String(r[H('dev')]) === dev) toDel.push(String(r[0])); });
+      toDel.forEach(function (oldId) { del_('Push', oldId, T); });
+    }
+    const prefs = (opts && typeof opts.prefs === 'object' && opts.prefs) ? opts.prefs : {};
+    const appareil = String((opts && opts.appareil) || '').slice(0, 40);
+    let kids = Array.isArray(moi.enfants) ? moi.enfants.slice(0, 2) : [];
+    if (!kids.length && moi.role === 'admin') {
+      const sv = regVal_(T, 'suivi');
+      if (sv) kids = [sv];
+    }
+    put_('Push', {
+      id: id,
+      token: token,
+      parent: moi.id || '',
+      role: moi.role || 'parent',
+      enfants: kids,
+      prefs: prefs,
+      appareil: appareil,
+      dev: dev || '',
+      actif: 'oui'
+    }, T);
+    if (T.Push && T.Push.dirty) write_(T.Push);
+    return { registered: true, pushReady: !!fcmCfg_() };
+  } finally { lock.releaseLock(); }
+}
+
+function unregisterPush_(token, moi, dev) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(28000)) throw new Error('BUSY');
+  try {
+    const T = {}, X = load_('Push', T), H = function (h) { return X.head.indexOf(h); };
+    const id = token ? tokenId_(token) : '';
+    const toDel = [];
+    X.rows.forEach(function (r) {
+      if ((id && String(r[0]) === id) || (dev && String(r[H('dev')]) === dev && String(r[H('parent')]) === String(moi.id || ''))) {
+        toDel.push(String(r[0]));
+      }
+    });
+    toDel.forEach(function (x) { del_('Push', x, T); });
+    if (T.Push && T.Push.dirty) write_(T.Push);
+    return { unregistered: true };
+  } finally { lock.releaseLock(); }
+}
+
+function revokePushForParent_(pid, T) {
+  if (!pid) return;
+  const X = load_('Push', T), H = function (h) { return X.head.indexOf(h); };
+  const toDel = [];
+  X.rows.forEach(function (r) { if (String(r[H('parent')]) === String(pid)) toDel.push(String(r[0])); });
+  toDel.forEach(function (id) { del_('Push', id, T); });
+}
+
+function syncPushKidsForParent_(pid, kids, T) {
+  if (!pid) return;
+  const X = load_('Push', T), H = function (h) { return X.head.indexOf(h); };
+  const jKids = JSON.stringify(kids || []);
+  X.rows.forEach(function (r) {
+    if (String(r[H('parent')]) === String(pid) && String(r[H('enfants')]) !== jKids) {
+      r[H('enfants')] = jKids;
+      r[H('majLe')] = new Date().toISOString();
+      X.dirty = true;
+    }
+  });
+}
+
+function pushStats_(T) {
+  const X = load_('Push', T), H = function (h) { return X.head.indexOf(h); };
+  let total = 0, parents = 0, coachs = 0, admins = 0;
+  X.rows.forEach(function (r) {
+    if (String(r[H('actif')]) === 'non' || !r[H('token')]) return;
+    total++;
+    const role = String(r[H('role')] || 'parent');
+    if (role === 'admin') admins++;
+    else if (role === 'coach') coachs++;
+    else parents++;
+  });
+  return { ready: !!fcmCfg_(), total: total, parents: parents, coachs: coachs, admins: admins };
+}
+
+function testPush_(token, moi) {
+  token = String(token || '').trim();
+  if (token.length < 20) throw new Error('Active d\'abord les notifications sur ce téléphone.');
+  const cfg = fcmCfg_();
+  if (!cfg) throw new Error('Clé Firebase manquante côté serveur (Propriété du script FCM_SERVICE_ACCOUNT).');
+  const bad = sendPushBatch_([{
+    token: token,
+    title: '🔔 Test · Dans la Lucarne',
+    body: 'Tout fonctionne' + (moi && moi.nom ? ' ' + moi.nom : '') + ' ! Tu recevras ici les coups d\'envoi et résultats.',
+    url: '#home',
+    tag: 'test-push',
+    vibrate: 'kickoff',
+    kind: 'test'
+  }]);
+  if (bad.length) {
+    cleanupBadTokens_(bad);
+    throw new Error('Jeton expiré : désactive puis réactive les notifications.');
+  }
+  return { sent: true };
+}
+
+function sendPushBatch_(messages) {
+  if (!messages || !messages.length) return [];
+  const cfg = fcmCfg_();
+  if (!cfg) return [];
+  const accessToken = fcmAccessToken_(cfg);
+  const url = 'https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(cfg.projectId) + '/messages:send';
+  const reqs = messages.map(function (m) {
+    return {
+      url: url,
+      method: 'post',
+      contentType: 'application/json',
+      headers: { Authorization: 'Bearer ' + accessToken },
+      muteHttpExceptions: true,
+      payload: JSON.stringify({
+        message: {
+          token: m.token,
+          data: {
+            title: String(m.title || APP),
+            body: String(m.body || ''),
+            url: String(m.url || '#home'),
+            tag: String(m.tag || ''),
+            vibrate: String(m.vibrate || 'kickoff'),
+            kind: String(m.kind || '')
+          },
+          webpush: {
+            headers: { Urgency: 'high', TTL: '3600' }
+          }
+        }
+      })
+    };
+  });
+  const resps = UrlFetchApp.fetchAll(reqs);
+  const bad = [];
+  resps.forEach(function (r, idx) {
+    const code = r.getResponseCode();
+    if (code >= 200 && code < 300) return;
+    const txt = r.getContentText() || '';
+    if (code === 404 || txt.indexOf('UNREGISTERED') >= 0 || txt.indexOf('INVALID_ARGUMENT') >= 0 || txt.indexOf('registration-token-not-registered') >= 0) {
+      bad.push(messages[idx].token);
+    }
+  });
+  return bad;
+}
+
+function cleanupBadTokens_(badTokens) {
+  if (!badTokens || !badTokens.length) return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return;
+  try {
+    const T = {}, X = load_('Push', T), H = function (h) { return X.head.indexOf(h); };
+    const set = {};
+    badTokens.forEach(function (t) { set[String(t)] = true; });
+    const toDel = [];
+    X.rows.forEach(function (r) { if (set[String(r[H('token')])]) toDel.push(String(r[0])); });
+    toDel.forEach(function (id) { del_('Push', id, T); });
+    if (T.Push && T.Push.dirty) write_(T.Push);
+  } finally { lock.releaseLock(); }
+}
+
+/* ---------- Détection automatique des événements dans sync_() ---------- */
+
+function snapshotForPush_(ops, T) {
+  const pre = { match: {}, event: {}, goalExists: {}, propExists: {} };
+  if (!ops || !ops.length || !fcmCfg_()) return pre;
+  const need = {};
+  ops.forEach(function (op) {
+    if (!op || op.op !== 'put' || !op.row || !op.row.id) return;
+    if (['Matchs', 'Rencontres', 'Buts', 'Propositions'].indexOf(op.t) >= 0) need[op.t] = true;
+  });
+  if (need.Matchs) {
+    const XM = load_('Matchs', T);
+    ops.forEach(function (op) {
+      if (op && op.op === 'put' && op.t === 'Matchs' && op.row && op.row.id) {
+        const id = String(op.row.id);
+        if (!(id in pre.match)) pre.match[id] = rowObj_(XM, XM.idx[id]);
+      }
+    });
+  }
+  if (need.Rencontres) {
+    const XE = load_('Rencontres', T);
+    ops.forEach(function (op) {
+      if (op && op.op === 'put' && op.t === 'Rencontres' && op.row && op.row.id) {
+        const id = String(op.row.id);
+        if (!(id in pre.event)) pre.event[id] = rowObj_(XE, XE.idx[id]);
+      }
+    });
+  }
+  if (need.Buts) {
+    const XB = load_('Buts', T);
+    ops.forEach(function (op) {
+      if (op && op.op === 'put' && op.t === 'Buts' && op.row && op.row.id) {
+        const id = String(op.row.id);
+        if (!(id in pre.goalExists)) pre.goalExists[id] = XB.idx[id] !== undefined;
+      }
+    });
+  }
+  if (need.Propositions) {
+    const XP = load_('Propositions', T);
+    ops.forEach(function (op) {
+      if (op && op.op === 'put' && op.t === 'Propositions' && op.row && op.row.id) {
+        const id = String(op.row.id);
+        if (!(id in pre.propExists)) pre.propExists[id] = XP.idx[id] !== undefined;
+      }
+    });
+  }
+  return pre;
+}
+
+function isRecentDate_(isoDate) {
+  if (!isoDate) return true;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(isoDate));
+  if (!m) return true;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0).getTime();
+  return Math.abs(Date.now() - d) <= 36 * 3600 * 1000;
+}
+
+function regVal_(T, id) {
+  const XR = load_('Reglages', T), i = XR.idx[id];
+  return i === undefined ? '' : String(XR.rows[i][XR.head.indexOf('valeur')] || '');
+}
+
+function buildPushPlan_(ops, res, pre, T, moi, dev) {
+  if (!ops || !ops.length || !fcmCfg_()) return [];
+  if (regVal_(T, 'push_mute') === 'oui') return [];
+
+  const XP = load_('Push', T);
+  if (!XP.rows.length) return [];
+  const subs = [];
+  XP.rows.forEach(function (r, idx) {
+    const o = rowObj_(XP, idx);
+    if (!o || o.actif === 'non' || !o.token) return;
+    /* Évite d'envoyer la notif sur le téléphone même qui vient de saisir l'action */
+    if (dev && o.dev && String(o.dev) === String(dev)) return;
+    o.prefs = (o.prefs && typeof o.prefs === 'object') ? o.prefs : {};
+    o.enfants = Array.isArray(o.enfants) ? o.enfants.map(String) : [];
+    subs.push(o);
+  });
+  if (!subs.length) return [];
+
+  const cache = CacheService.getScriptCache();
+  const once = function (key, ttl) {
+    if (cache.get(key)) return false;
+    cache.put(key, '1', ttl || 3600);
+    return true;
+  };
+  const prefOn = function (sub, k, def) {
+    return typeof sub.prefs[k] === 'boolean' ? sub.prefs[k] : def;
+  };
+
+  const XS = load_('Saisons', T), XJ = load_('Joueurs', T), XE = load_('Rencontres', T), XM = load_('Matchs', T), XB = load_('Buts', T);
+  const pName = function (pid) {
+    const o = rowObj_(XJ, XJ.idx[String(pid || '')]);
+    return o && o.nom ? String(o.nom) : '';
+  };
+  const clubAbrev = function (ev) {
+    const s = ev && ev.saison ? rowObj_(XS, XS.idx[String(ev.saison)]) : null;
+    return (s && (s.abrev || s.club)) ? String(s.abrev || s.club) : 'NOUS';
+  };
+  const goalsOfMatch = function (mid) {
+    const out = [];
+    const H = function (h) { return XB.head.indexOf(h); };
+    XB.rows.forEach(function (r, idx) { if (String(r[H('match')]) === String(mid)) out.push(rowObj_(XB, idx)); });
+    return out;
+  };
+  const scoreOfMatch = function (m, gs) {
+    if (gs && gs.length) {
+      let p = 0, c = 0;
+      gs.forEach(function (g) { if (g.camp === 'nous') p++; else if (g.camp === 'eux') c++; });
+      return { p: p, c: c };
+    }
+    return { p: Number(m.butsPour || 0) || 0, c: Number(m.butsContre || 0) || 0 };
+  };
+  const scorersTxt = function (gs) {
+    const cnt = {}, order = [];
+    gs.forEach(function (g) {
+      if (g.camp !== 'nous') return;
+      const lbl = g.special === 'csc' ? 'CSC' : (pName(g.buteur) || 'But');
+      if (!cnt[lbl]) { cnt[lbl] = 0; order.push(lbl); }
+      cnt[lbl]++;
+    });
+    return order.map(function (n) { return cnt[n] > 1 ? n + ' ×' + cnt[n] : n; }).join(', ');
+  };
+
+  const plan = [];
+  const seenM = {}, seenE = {}, seenG = {}, seenP = {};
+
+  ops.forEach(function (op, i) {
+    if (res[i] || !op || op.op !== 'put' || !op.row || !op.row.id) return;
+    const id = String(op.row.id);
+
+    /* --- 1. MATCHS : Coup d'envoi, Résultat final, Remplacement / Gardien --- */
+    if (op.t === 'Matchs' && !seenM[id]) {
+      seenM[id] = true;
+      const m = rowObj_(XM, XM.idx[id]);
+      if (!m) return;
+      const ev = rowObj_(XE, XE.idx[String(m.rencontre || '')]);
+      if (!ev || !isRecentDate_(ev.date)) return;
+      const prev = pre.match[id] || null;
+      const prevSt = prev ? String(prev.statut || '') : '';
+      const curSt = String(m.statut || '');
+      const ab = clubAbrev(ev), adv = String(m.adversaire || 'Adversaire');
+
+      /* 1a. Coup d'envoi */
+      if (curSt === 'en_cours' && prevSt !== 'en_cours' && once('pk:' + id, 3600)) {
+        const ctx = ev.type === 'amical' ? 'Match amical' : (ev.titre || 'Rencontre');
+        subs.forEach(function (sub) {
+          if (!prefOn(sub, 'kickoff', true)) return;
+          plan.push({
+            token: sub.token,
+            title: '🔴 Coup d\'envoi · ' + ab + ' vs ' + adv,
+            body: ctx + ' · Le match démarre, suis le Score en direct !',
+            url: '#live=' + id,
+            tag: 'match-' + id,
+            vibrate: 'kickoff',
+            kind: 'kickoff'
+          });
+        });
+      }
+
+      /* 1b. Résultat final */
+      if (curSt === 'termine' && prevSt !== 'termine' && once('pr:' + id, 3600)) {
+        const gs = goalsOfMatch(id), sc = scoreOfMatch(m, gs);
+        let tabStr = '', win = sc.p > sc.c, draw = sc.p === sc.c;
+        if (draw && m.tab && (Number(m.tab.nous || 0) || Number(m.tab.eux || 0))) {
+          const tn = Number(m.tab.nous || 0), te = Number(m.tab.eux || 0);
+          tabStr = ' (' + tn + '–' + te + ' TAB)';
+          win = tn > te; draw = tn === te;
+        }
+        const title = win
+          ? '🏆 Victoire ' + sc.p + '–' + sc.c + tabStr + ' face à ' + adv + ' !'
+          : draw
+            ? '🤝 Match nul ' + sc.p + '–' + sc.c + ' face à ' + adv
+            : '🏁 Fin du match · ' + sc.p + '–' + sc.c + tabStr + ' face à ' + adv;
+        const scTxt = scorersTxt(gs);
+        const body = (scTxt ? 'Buteurs : ' + scTxt + ' · ' : '') + 'Voir le résumé & les Highlights';
+        subs.forEach(function (sub) {
+          if (!prefOn(sub, 'result', true)) return;
+          plan.push({
+            token: sub.token,
+            title: title,
+            body: body,
+            url: '#live=' + id,
+            tag: 'match-' + id,
+            vibrate: 'result',
+            kind: 'result'
+          });
+        });
+      }
+
+      /* 1c. Changement en direct (entrée en jeu / passage gardien pour l'enfant du parent) */
+      if (curSt === 'en_cours' && prevSt === 'en_cours') {
+        const curH = m.compo && Array.isArray(m.compo.hist) ? m.compo.hist : [];
+        const preH = prev && prev.compo && Array.isArray(prev.compo.hist) ? prev.compo.hist : [];
+        if (curH.length > preH.length && curH.length >= 2) {
+          const last = curH[curH.length - 1] || {}, before = curH[curH.length - 2] || {};
+          const curP = last.places || {}, preP = before.places || {};
+          const curGk = String(curP['0'] || ''), preGk = String(preP['0'] || '');
+          const preSet = {}; Object.keys(preP).forEach(function (k) { if (preP[k]) preSet[String(preP[k])] = true; });
+          const curSet = {}; Object.keys(curP).forEach(function (k) { if (curP[k]) curSet[String(curP[k])] = true; });
+          const minTxt = last.min ? ' (' + last.min + 'e)' : '';
+          subs.forEach(function (sub) {
+            if (!prefOn(sub, 'kid', true) || !sub.enfants.length) return;
+            sub.enfants.forEach(function (kid) {
+              const kn = pName(kid); if (!kn) return;
+              if (curGk === kid && preGk !== kid) {
+                plan.push({
+                  token: sub.token,
+                  title: '🧤 ' + kn + ' passe dans les cages !',
+                  body: ab + ' vs ' + adv + minTxt + ' · Allez ' + kn + ' !',
+                  url: '#live=' + id,
+                  tag: 'sub-' + id,
+                  vibrate: 'kickoff',
+                  kind: 'kid'
+                });
+              } else if (curSet[kid] && !preSet[kid]) {
+                plan.push({
+                  token: sub.token,
+                  title: '🔄 ' + kn + ' entre en jeu !',
+                  body: ab + ' vs ' + adv + minTxt + ' · Suis le Score en direct',
+                  url: '#live=' + id,
+                  tag: 'sub-' + id,
+                  vibrate: 'kickoff',
+                  kind: 'kid'
+                });
+              }
+            });
+          });
+        }
+      }
+    }
+
+    /* --- 2. BUTS : Actions de mon enfant / Tous les buts en direct --- */
+    if (op.t === 'Buts' && !seenG[id] && !pre.goalExists[id]) {
+      seenG[id] = true;
+      const g = rowObj_(XB, XB.idx[id]);
+      if (!g) return;
+      const m = rowObj_(XM, XM.idx[String(g.match || '')]);
+      if (!m || String(m.statut) !== 'en_cours') return;
+      const ev = rowObj_(XE, XE.idx[String(m.rencontre || '')]);
+      if (!ev || !isRecentDate_(ev.date)) return;
+      if (!once('pg:' + id, 600)) return;
+      const ab = clubAbrev(ev), adv = String(m.adversaire || 'Adversaire');
+      const gs = goalsOfMatch(m.id), sc = scoreOfMatch(m, gs);
+      const min = Number(g.minute || 0), minTxt = min ? ' (' + min + 'e)' : '';
+      const scStr = ab + ' ' + sc.p + '–' + sc.c + ' ' + adv;
+      const scorerId = String(g.buteur || ''), assistId = String(g.passeur || '');
+      const scorerN = g.special === 'csc' ? 'CSC adverse' : (pName(scorerId) || 'Un joueur');
+      const assistN = pName(assistId);
+
+      subs.forEach(function (sub) {
+        const isMyScorer = g.camp === 'nous' && scorerId && sub.enfants.indexOf(scorerId) >= 0;
+        const isMyAssist = g.camp === 'nous' && assistId && sub.enfants.indexOf(assistId) >= 0;
+        if (prefOn(sub, 'kid', true) && (isMyScorer || isMyAssist)) {
+          if (isMyScorer) {
+            plan.push({
+              token: sub.token,
+              title: '⭐ BUT DE ' + scorerN.toUpperCase() + ' !' + minTxt,
+              body: scStr + (assistN ? ' · Passe décisive de ' + assistN : ' · Suis le Score en direct !'),
+              url: '#live=' + m.id,
+              tag: 'goal-' + m.id,
+              vibrate: 'goal',
+              kind: 'kid'
+            });
+          } else {
+            plan.push({
+              token: sub.token,
+              title: '👟 Passe décisive de ' + assistN + ' !' + minTxt,
+              body: 'But de ' + scorerN + ' · ' + scStr,
+              url: '#live=' + m.id,
+              tag: 'goal-' + m.id,
+              vibrate: 'goal',
+              kind: 'kid'
+            });
+          }
+        } else if (prefOn(sub, 'goals', false)) {
+          if (g.camp === 'nous') {
+            plan.push({
+              token: sub.token,
+              title: '⚽ BUT ' + ab + ' !' + minTxt,
+              body: scorerN + (assistN ? ' (passe ' + assistN + ')' : '') + ' · ' + scStr,
+              url: '#live=' + m.id,
+              tag: 'goal-' + m.id,
+              vibrate: 'goal',
+              kind: 'goals'
+            });
+          } else {
+            plan.push({
+              token: sub.token,
+              title: '🔴 But ' + adv + minTxt,
+              body: scStr + ' · Allez ' + ab + ' !',
+              url: '#live=' + m.id,
+              tag: 'goal-' + m.id,
+              vibrate: 'kickoff',
+              kind: 'goals'
+            });
+          }
+        }
+      });
+    }
+
+    /* --- 3. RENCONTRES : Fin de plateau / tournoi --- */
+    if (op.t === 'Rencontres' && !seenE[id]) {
+      seenE[id] = true;
+      const ev = rowObj_(XE, XE.idx[id]);
+      if (!ev || (ev.type !== 'plateau' && ev.type !== 'tournoi') || !isRecentDate_(ev.date)) return;
+      const prev = pre.event[id] || null;
+      if (String(ev.statut) === 'termine' && (!prev || String(prev.statut) !== 'termine') && once('pe:' + id, 3600)) {
+        let v = 0, n = 0, d = 0;
+        const HM = function (h) { return XM.head.indexOf(h); };
+        XM.rows.forEach(function (r, idx) {
+          if (String(r[HM('rencontre')]) !== id || String(r[HM('statut')]) !== 'termine') return;
+          const mm = rowObj_(XM, idx), sc = scoreOfMatch(mm, goalsOfMatch(mm.id));
+          if (sc.p > sc.c) v++; else if (sc.p < sc.c) d++; else n++;
+        });
+        const lbl = ev.type === 'tournoi' ? 'Tournoi' : 'Plateau';
+        const rank = ev.classement ? ' · ' + ev.classement + (Number(ev.classement) === 1 ? 'er' : 'e') : '';
+        subs.forEach(function (sub) {
+          if (!prefOn(sub, 'event', true)) return;
+          plan.push({
+            token: sub.token,
+            title: '🏆 Fin du ' + lbl + ' · ' + (ev.titre || lbl) + rank,
+            body: 'Bilan : ' + v + 'V ' + n + 'N ' + d + 'D · Le compte rendu et le Film sont prêts !',
+            url: '#event=' + id,
+            tag: 'event-' + id,
+            vibrate: 'result',
+            kind: 'event'
+          });
+        });
+      }
+    }
+
+    /* --- 4. PROPOSITIONS : Photo proposée par un parent (Admin uniquement) --- */
+    if (op.t === 'Propositions' && !seenP[id] && !pre.propExists[id]) {
+      seenP[id] = true;
+      const pr = rowObj_(load_('Propositions', T), load_('Propositions', T).idx[id]);
+      if (!pr || String(pr.statut) !== 'attente') return;
+      if (!once('pp:' + id, 3600)) return;
+      const kn = pName(pr.joueur) || 'un joueur';
+      const parN = (moi && moi.nom) ? moi.nom : 'Un parent';
+      subs.forEach(function (sub) {
+        if (sub.role !== 'admin' || !prefOn(sub, 'a_photo', true)) return;
+        plan.push({
+          token: sub.token,
+          title: '📸 Nouvelle photo à valider',
+          body: parN + ' a proposé une photo pour ' + kn + '.',
+          url: '#props',
+          tag: 'prop-' + id,
+          vibrate: 'kickoff',
+          kind: 'a_photo'
+        });
+      });
+    }
+  });
+
+  return plan;
 }

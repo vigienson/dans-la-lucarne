@@ -295,6 +295,7 @@ SCREENS.home = () => {
       '<span class="hero-me-link">Voir sa fiche ›</span></div></button>' +
       (kids.length > 1 ? '<div class="kid-pills">' + kids.map(k => '<button type="button" class="' + (k === pid ? 'on' : '') + '" data-a="kidSwitch" data-id="' + k + '">' + esc(pname(k)) + '</button>').join('') + '</div>' : '') + '</div>';
   }
+  if (typeof pushHomeBanner === 'function') h += pushHomeBanner();
   const nProp = isAdmin() ? rows('Propositions').filter(x => x.statut === 'attente').length : 0;
   if (nProp) h += '<button type="button" class="card" data-a="go" data-s="props" style="flex-direction:row;align-items:center;background:#3A2A12;color:#FFC46B;border-color:#7A561F;font-weight:700">' + ICON.cam + '<span style="flex:1;text-align:left">' + nProp + ' photo' + (nProp > 1 ? 's proposées' : ' proposée') + ' par les parents</span><span>Voir ›</span></button>';
   live.filter(e => !liveEventIds.has(e.id)).forEach(e => { h += liveHomeCard(e); });
