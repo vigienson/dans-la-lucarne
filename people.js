@@ -149,57 +149,89 @@ function playedMatches(pid, sid) {
     return out;
   });
 }
-/* V4 : médaillons d'exploits 100 % positifs et basés sur les vraies données (mémorisé par DBV) */
-function medalsOf(pid, sid) {
-  return memo('med|' + sid + '|' + pid + '|' + (pid === suiviId() ? '1' : '0'), () => {
-    const pm = playedMatches(pid, sid), st = stats(sid, pid), pl = player(pid) || {};
-    const unlocked = [], locked = [];
-    const add = (m, ok, tip) => { if (ok) unlocked.push(m); else if (tip) locked.push(Object.assign({}, m, { tip })); };
+/* V4 / V4.5 : catalogue complet des badges 100 % positifs & calcul par joueur (mémorisé par DBV) */
+const BADGE_CATS = [
+  { id: 'leg', title: 'Les légendaires' },
+  { id: 'eclat', title: 'Les coups d\'éclat' },
+  { id: 'palier', title: 'Premières & paliers' }
+];
+const BADGE_DEFS = [
+  { id: 'coupe', cat: 'leg', em: '🏆', t: 'Coupe gagnée', tier: 'leg', tip: 'Remporter un tournoi avec l\'équipe' },
+  { id: 'soulier', cat: 'leg', em: '🥇', t: 'Soulier d\'or', tier: 'leg', tip: 'Être désigné meilleur buteur d\'un tournoi' },
+  { id: 'quad', cat: 'leg', em: '👑', t: 'Quadruplé', tier: 'leg', tip: 'Marquer 4 buts ou plus dans un même match' },
+  { id: 'trip', cat: 'leg', em: '⚡', t: 'Triplé', tier: 'leg', tip: 'Marquer 3 buts ou plus dans un même match' },
+  { id: 'doub', cat: 'eclat', em: '🔥', t: 'Doublé', tier: 'gold', tip: 'Marquer au moins 2 buts dans un même match' },
+  { id: 'dblp', cat: 'eclat', em: '👟', t: 'Double passeur', tier: 'gold', tip: 'Délivrer au moins 2 passes décisives dans un même match' },
+  { id: 'comp', cat: 'eclat', em: '🌟', t: 'Match complet', tier: 'gold', tip: 'Réussir au moins 1 but et 1 passe décisive dans un même match' },
+  { id: 'serie', cat: 'eclat', em: '📈', t: 'Série de buts', tier: 'gold', tip: 'Marquer lors d\'au moins 2 matchs consécutifs' },
+  { id: 'cs', cat: 'eclat', em: '🧤', t: 'Clean sheet', tier: 'gold', tip: 'Terminer un match au poste de gardien sans encaisser de but' },
+  { id: 'firstb', cat: 'palier', em: '⚽', t: '1er but', tier: 'up', tip: 'Marquer son premier but' },
+  { id: 'firstp', cat: 'palier', em: '🎯', t: '1er caviar', tier: 'up', tip: 'Délivrer sa première passe décisive' },
+  { id: 'fidele', cat: 'palier', em: '🏟️', t: 'Fidèle au poste', tier: 'up', tip: 'Disputer au moins 10 matchs avec l\'équipe' },
+  { id: 'serial', cat: 'palier', em: '💎', t: 'Serial buteur', tier: 'up', tip: 'Atteindre le cap des 10 buts marqués' }
+];
+
+function badgesFullOf(pid, sid) {
+  return memo('bfull|' + sid + '|' + pid + '|' + (pid === reg('suivi') ? '1' : '0'), () => {
+    const pm = playedMatches(pid, sid), st = stats(sid, pid);
+    const out = {};
 
     const wins = [];
     new Set(pm.filter(r => r.e.type === 'tournoi').map(r => r.e)).forEach(e => { if (e.statut === 'termine' && eventResult(e).win) wins.push(e); });
-    add({ em: '🏆', t: wins.length > 1 ? 'Coupes gagnées' : 'Coupe gagnée', s: wins.map(e => e.titre).join(', '), tier: 'leg', badge: wins.length > 1 ? '×' + wins.length : '', ev: wins }, wins.length > 0, 'Remporter un tournoi avec l\'équipe');
+    out.coupe = { ok: wins.length > 0, count: wins.length, badge: wins.length > 1 ? '×' + wins.length : '', t: wins.length > 1 ? 'Coupes gagnées' : 'Coupe gagnée', s: wins.map(e => e.titre).join(', '), tier: 'leg', ev: wins };
 
-    if (pid === suiviId()) {
-      const boots = [];
+    const boots = [];
+    if (pid === reg('suivi')) {
       new Set(pm.filter(r => r.e.type === 'tournoi').map(r => r.e)).forEach(e => { if (String(e.distinctions || '').includes('buteur')) boots.push(e); });
-      if (boots.length) unlocked.push({ em: '🥇', t: 'Soulier d\'or', s: boots.map(e => e.titre).join(', '), tier: 'leg', badge: boots.length > 1 ? '×' + boots.length : '', ev: boots });
     }
+    out.soulier = { ok: boots.length > 0, count: boots.length, badge: boots.length > 1 ? '×' + boots.length : '', s: boots.map(e => e.titre).join(', '), tier: 'leg', ev: boots };
 
     const quads = pm.filter(r => r.x.b >= 4);
+    out.quad = { ok: quads.length > 0, count: quads.length, badge: quads.length > 1 ? '×' + quads.length : '', s: quads.length === 1 ? 'vs ' + (quads[0].m.adversaire || '?') : quads.length + ' matchs à 4+ buts', tier: 'leg', ms: quads };
+
     const trips = pm.filter(r => r.x.b >= 3);
+    out.trip = { ok: trips.length > 0, count: trips.length, badge: trips.length > 1 ? '×' + trips.length : '', s: trips.length === 1 ? 'vs ' + (trips[0].m.adversaire || '?') : trips.length + ' matchs à 3+ buts', tier: 'leg', ms: trips };
+
     const doubs = pm.filter(r => r.x.b >= 2);
-    if (quads.length) unlocked.push({ em: '👑', t: 'Quadruplé', s: quads.length === 1 ? 'vs ' + (quads[0].m.adversaire || '?') : quads.length + ' matchs à 4+ buts', tier: 'leg', badge: quads.length > 1 ? '×' + quads.length : '', ms: quads });
-    if (trips.length) unlocked.push({ em: '⚡', t: 'Triplé', s: trips.length === 1 ? 'vs ' + (trips[0].m.adversaire || '?') : trips.length + ' matchs à 3+ buts', tier: 'leg', badge: trips.length > 1 ? '×' + trips.length : '', ms: trips });
-    add({ em: '🔥', t: 'Doublé', s: doubs.length === 1 ? 'vs ' + (doubs[0].m.adversaire || '?') : doubs.length + ' matchs à 2+ buts', tier: 'gold', badge: doubs.length > 1 ? '×' + doubs.length : '', ms: doubs }, doubs.length > 0, 'Marquer au moins 2 buts dans un même match');
+    out.doub = { ok: doubs.length > 0, count: doubs.length, badge: doubs.length > 1 ? '×' + doubs.length : '', s: doubs.length === 1 ? 'vs ' + (doubs[0].m.adversaire || '?') : doubs.length + ' matchs à 2+ buts', tier: 'gold', ms: doubs };
 
     const dblP = pm.filter(r => r.x.pd >= 2);
-    if (dblP.length) unlocked.push({ em: '👟', t: 'Double passeur', s: dblP.length === 1 ? 'vs ' + (dblP[0].m.adversaire || '?') : dblP.length + ' matchs à 2+ passes D', tier: 'gold', badge: dblP.length > 1 ? '×' + dblP.length : '', ms: dblP });
+    out.dblp = { ok: dblP.length > 0, count: dblP.length, badge: dblP.length > 1 ? '×' + dblP.length : '', s: dblP.length === 1 ? 'vs ' + (dblP[0].m.adversaire || '?') : dblP.length + ' matchs à 2+ passes D', tier: 'gold', ms: dblP };
 
     const comp = pm.filter(r => r.x.b >= 1 && r.x.pd >= 1);
-    add({ em: '🌟', t: 'Match complet', s: comp.length === 1 ? 'vs ' + (comp[0].m.adversaire || '?') : comp.length + ' fois buteur & passeur', tier: 'gold', badge: comp.length > 1 ? '×' + comp.length : '', ms: comp }, comp.length > 0, 'Réussir au moins 1 but et 1 passe décisive dans un même match');
+    out.comp = { ok: comp.length > 0, count: comp.length, badge: comp.length > 1 ? '×' + comp.length : '', s: comp.length === 1 ? 'vs ' + (comp[0].m.adversaire || '?') : comp.length + ' fois buteur & passeur', tier: 'gold', ms: comp };
 
-    let run = [], top = [];
-    pm.forEach(r => { if (r.x.b > 0) { run.push(r); if (run.length > top.length) top = run.slice(); } else run = []; });
-    if (top.length >= 2) unlocked.push({ em: '📈', t: 'Série de buts', s: top.length + ' matchs de suite avec 1+ but', tier: top.length >= 3 ? 'leg' : 'gold', badge: top.length + '×', ms: top });
+    let run = [], top = [], runsCount = 0;
+    pm.forEach(r => {
+      if (r.x.b > 0) { run.push(r); if (run.length === 2) runsCount++; if (run.length > top.length) top = run.slice(); }
+      else run = [];
+    });
+    out.serie = { ok: top.length >= 2, count: top.length >= 2 ? top.length : 0, badge: top.length >= 2 ? top.length + '×' : '', s: top.length >= 2 ? top.length + ' matchs de suite avec 1+ but' : '', tier: top.length >= 3 ? 'leg' : 'gold', ms: top, isStreak: true };
 
     const cs = pm.filter(r => isGkMatch(r.m, pid) && score(r.m).c === 0);
-    if (cs.length || pl.poste === 'GB') add({ em: '🧤', t: 'Clean sheet', s: cs.length === 1 ? '0 but encaissé vs ' + (cs[0].m.adversaire || '?') : cs.length + ' matchs sans but encaissé', tier: 'gold', badge: cs.length > 1 ? '×' + cs.length : '', ms: cs }, cs.length > 0, 'Terminer un match au poste de gardien sans encaisser de but');
+    out.cs = { ok: cs.length > 0, count: cs.length, badge: cs.length > 1 ? '×' + cs.length : '', s: cs.length === 1 ? '0 but encaissé vs ' + (cs[0].m.adversaire || '?') : cs.length + ' matchs sans but encaissé', tier: 'gold', ms: cs };
 
     const firstB = pm.find(r => r.x.b > 0);
-    add({ em: '⚽', t: sid === '*' ? '1er but' : '1er but saison', s: firstB ? fdate(firstB.e.date) + ' vs ' + (firstB.m.adversaire || '?') : '', tier: 'up', ms: firstB ? [firstB] : [] }, !!firstB, 'Marquer son premier but');
+    out.firstb = { ok: !!firstB, count: firstB ? 1 : 0, badge: '', t: sid === '*' ? '1er but' : '1er but saison', s: firstB ? fdate(firstB.e.date) + ' vs ' + (firstB.m.adversaire || '?') : '', tier: 'up', ms: firstB ? [firstB] : [] };
 
     const firstP = pm.find(r => r.x.pd > 0);
-    add({ em: '🎯', t: '1er caviar', s: firstP ? fdate(firstP.e.date) + ' vs ' + (firstP.m.adversaire || '?') : '', tier: 'up', ms: firstP ? [firstP] : [] }, !!firstP, 'Délivrer sa première passe décisive');
+    out.firstp = { ok: !!firstP, count: firstP ? 1 : 0, badge: '', s: firstP ? fdate(firstP.e.date) + ' vs ' + (firstP.m.adversaire || '?') : '', tier: 'up', ms: firstP ? [firstP] : [] };
 
     const palM = st.mj >= 50 ? [50, 'leg'] : st.mj >= 25 ? [25, 'gold'] : st.mj >= 10 ? [10, 'up'] : null;
-    if (palM) unlocked.push({ em: '🏟️', t: 'Fidèle au poste', s: st.mj + ' matchs disputés', tier: palM[1], badge: palM[0] + '+', ms: pm.slice(-10) });
-    else locked.push({ em: '🏟️', t: 'Fidèle au poste', s: st.mj + ' / 10 MJ', tip: 'Disputer 10 matchs (' + st.mj + '/10)' });
+    out.fidele = { ok: !!palM, count: palM ? 1 : 0, badge: palM ? palM[0] + '+' : '', s: palM ? st.mj + ' matchs disputés' : st.mj + ' / 10 MJ', tier: palM ? palM[1] : 'up', ms: pm.slice(-10), tip: 'Disputer 10 matchs (' + st.mj + '/10)' };
 
     const palB = st.b >= 50 ? [50, 'leg'] : st.b >= 25 ? [25, 'gold'] : st.b >= 10 ? [10, 'up'] : null;
-    if (palB) unlocked.push({ em: '💎', t: 'Serial buteur', s: st.b + ' buts marqués', tier: palB[1], badge: palB[0] + '+', ms: pm.filter(r => r.x.b > 0).slice(-10) });
-    else if (st.b > 0) locked.push({ em: '💎', t: 'Serial buteur', s: st.b + ' / 10 buts', tip: 'Atteindre le cap des 10 buts (' + st.b + '/10)' });
+    out.serial = { ok: !!palB, count: palB ? 1 : 0, badge: palB ? palB[0] + '+' : '', s: palB ? st.b + ' buts marqués' : st.b + ' / 10 buts', tier: palB ? palB[1] : 'up', ms: pm.filter(r => r.x.b > 0).slice(-10), tip: 'Atteindre le cap des 10 buts (' + st.b + '/10)' };
 
+    return BADGE_DEFS.map(def => Object.assign({}, def, out[def.id]));
+  });
+}
+
+function medalsOf(pid, sid) {
+  return memo('med|' + sid + '|' + pid + '|' + (pid === reg('suivi') ? '1' : '0'), () => {
+    const all = badgesFullOf(pid, sid), pl = player(pid) || {};
+    const unlocked = all.filter(x => x.ok);
+    const locked = all.filter(x => !x.ok && (x.id !== 'cs' || pl.poste === 'GB') && x.id !== 'soulier' && x.id !== 'quad' && x.id !== 'trip' && x.id !== 'dblp' && x.id !== 'serie' && (x.id !== 'serial' || stats(sid, pid).b > 0));
     return { unlocked, locked: locked.slice(0, 3) };
   });
 }
@@ -217,7 +249,8 @@ function ring(pct, col, icon, val, lbl) {
   const p = Math.max(0, Math.min(100, Math.round(pct)));
   return '<div class="ring-w"><div class="ring" style="background:conic-gradient(' + col + ' 0 ' + p + '%, var(--s2) ' + p + '% 100%)"><div><span class="ri">' + icon + '</span><b>' + val + '</b></div></div><span>' + lbl + '</span></div>';
 }
-function resumeStats(pid, sid) {
+function resumeStats(pid, sid, opts) {
+  opts = opts || {};
   const st = stats(sid, pid), team = stats(sid), pm = playedMatches(pid, sid), fr = n => String(n).replace('.', ',');
   let h = '<div class="tiles t3 icotiles">' +
     '<div class="tile"><span class="ti" style="background:#22304A">' + SI.pitch + '</span><b>' + st.mj + '</b><span>' + (st.mj > 1 ? 'matchs' : 'match') + '</span></div>' +
@@ -245,18 +278,20 @@ function resumeStats(pid, sid) {
   if (duo) {
     h += '<button type="button" class="it" data-a="go" data-s="fiche" data-p=\'{"pid":"' + duo.id + '"}\'><span class="icb" style="background:rgba(var(--c2-rgb),.18);color:var(--c2);font-size:20px">🤝</span><div class="grow"><div class="lbl" style="margin-bottom:2px">Meilleur complice</div><div class="t1">' + esc(pname(duo.id)) + ' · ' + plural(duo.total, 'but ensemble', 'buts ensemble') + '</div><p class="mu sci" style="gap:5px">' + IC_BOOT + ' ' + [duo.received ? duo.received + ' reçue' + (duo.received > 1 ? 's' : '') : '', duo.given ? duo.given + ' donnée' + (duo.given > 1 ? 's' : '') : ''].filter(Boolean).join(' · ') + '</p></div>' + ICON.chev + '</button>';
   }
-  /* V4 : médaillons d'exploits */
-  const M = medalsOf(pid, sid);
-  EXPL = M.unlocked;
-  if (M.unlocked.length || M.locked.length) {
-    h += '<div class="lbl-row"><p class="lbl">Ses exploits</p><span class="mu">' + M.unlocked.length + ' débloqué' + (M.unlocked.length > 1 ? 's' : '') + '</span></div><div class="med-grid">';
-    M.unlocked.forEach((m, i) => {
-      h += '<button type="button" class="med-btn" data-a="exploit" data-i="' + i + '"><span class="rd-med ' + m.tier + '"><span class="em">' + m.em + '</span>' + (m.badge ? '<span class="x">' + esc(m.badge) + '</span>' : '') + '</span><b>' + esc(m.t) + '</b><small>' + esc(m.s) + '</small></button>';
-    });
-    M.locked.forEach(m => {
-      h += '<button type="button" class="med-btn off" data-a="medOpen" data-tip="' + esc(m.tip) + '"><span class="rd-med off"><span class="em">' + m.em + '</span><span class="lk">🔒</span></span><b>' + esc(m.t) + '</b><small>' + esc(m.s || 'À débloquer') + '</small></button>';
-    });
-    h += '</div>';
+  /* V4 : médaillons d'exploits (sauf si déjà affichés dans la salle des badges) */
+  if (!opts.noMedals) {
+    const M = medalsOf(pid, sid);
+    EXPL = M.unlocked;
+    if (M.unlocked.length || M.locked.length) {
+      h += '<div class="lbl-row"><p class="lbl">Ses exploits</p><span class="mu">' + M.unlocked.length + ' débloqué' + (M.unlocked.length > 1 ? 's' : '') + '</span></div><div class="med-grid">';
+      M.unlocked.forEach((m, i) => {
+        h += '<button type="button" class="med-btn" data-a="exploit" data-i="' + i + '"><span class="rd-med ' + m.tier + '"><span class="em">' + m.em + '</span>' + (m.badge ? '<span class="x">' + esc(m.badge) + '</span>' : '') + '</span><b>' + esc(m.t) + '</b><small>' + esc(m.s) + '</small></button>';
+      });
+      M.locked.forEach(m => {
+        h += '<button type="button" class="med-btn off" data-a="medOpen" data-tip="' + esc(m.tip) + '"><span class="rd-med off"><span class="em">' + m.em + '</span><span class="lk">🔒</span></span><b>' + esc(m.t) + '</b><small>' + esc(m.s || 'À débloquer') + '</small></button>';
+      });
+      h += '</div>';
+    }
   }
   return h;
 }
@@ -354,41 +389,159 @@ function photoEditor() {
   if (!PE.isNew) $('#peDel').onclick = () => { const p = player(PE.pid); commit([del('Images', p.photo), put('Joueurs', { id: p.id, photo: '', photoCadre: null })]); PE = null; closeSheet(); };
 }
 
-/* ---------- palmarès ---------- */
-SCREENS.palmares = () => {
-  const ss = seasons(), pid = suiviId(), cs = reg('saison');
-  const palSid = PAL.sid || cs;
-  let h = topBar('Palmarès', ss.length + ' saison' + (ss.length > 1 ? 's' : '') + ' · ' + new Set(ss.map(s => s.club)).size + ' club' + (new Set(ss.map(s => s.club)).size > 1 ? 's' : ''));
-  h += '<div class="main">';
-  ss.forEach(s => { h += seasonCardHtml(s); });
-  if (pid && player(pid)) {
-    const car = stats('*', pid);
-    h += '<div class="card" style="flex-direction:row;align-items:center"><div style="flex:1"><div style="font-weight:700">Carrière de ' + esc(pname(pid)) + '</div><p class="mu sci" style="gap:8px;margin-top:3px"><span>' + car.mj + ' matchs</span><span>·</span>' + bpIcons(car.b, car.pd, true) + '</p></div><button type="button" class="chip" data-a="go" data-s="fiche" data-p=\'{"pid":"' + esc(pid) + '","t":"det","sid":"*"}\'>Détail</button></div>';
-  }
-  h += playersTable(PAL);
-  /* V4.2 : encart Exploits d'un joueur (liste déroulante + stats, anneaux victoires, forme récente, complice & badges) */
-  const idSet = new Set();
-  if (palSid === '*') ss.forEach(s => (s.effectif || []).forEach(x => idSet.add(x)));
-  else (DB.Saisons[palSid] && DB.Saisons[palSid].effectif || []).forEach(x => idSet.add(x));
-  const pIds = Array.from(idSet).filter(player).sort((a, b) => {
+/* ---------- palmarès & salle des badges (V4.5, inspiré de FUT 5V5) ---------- */
+function palPlayerIds(sid) {
+  const ss = seasons(), pid = suiviId(), idSet = new Set();
+  if (sid === '*') ss.forEach(s => (s.effectif || []).forEach(x => idSet.add(x)));
+  else (DB.Saisons[sid] && DB.Saisons[sid].effectif || []).forEach(x => idSet.add(x));
+  return Array.from(idSet).filter(player).sort((a, b) => {
     if (a === pid) return -1; if (b === pid) return 1;
-    const sa = stats(palSid, a), sb = stats(palSid, b);
+    const sa = stats(sid, a), sb = stats(sid, b);
     return (sb.mj - sa.mj) || ((sb.b + sb.pd) - (sa.b + sa.pd)) || String(pname(a)).localeCompare(pname(b));
   });
+}
+
+function badgesAllSummary(pIds, sid) {
+  const perBadge = {};
+  BADGE_DEFS.forEach(d => { perBadge[d.id] = { def: d, holders: [], total: 0 }; });
+  const playerTotals = {};
+  pIds.forEach(id => {
+    const list = badgesFullOf(id, sid);
+    let pTot = 0;
+    list.forEach(b => {
+      if (!b.ok) return;
+      const n = Math.max(1, b.count || 1);
+      perBadge[b.id].holders.push({ id, nom: pname(id), count: n, isStreak: !!b.isStreak, badge: b.badge, s: b.s });
+      perBadge[b.id].total += b.isStreak ? 1 : n;
+      pTot += b.isStreak ? 1 : n;
+    });
+    if (pTot) playerTotals[id] = pTot;
+  });
+  Object.values(perBadge).forEach(o => {
+    o.holders.sort((a, b) => (b.count - a.count) || String(a.nom).localeCompare(b.nom));
+  });
+  const totalDist = Object.values(perBadge).reduce((a, o) => a + o.total, 0);
+  const unlockedTypes = Object.values(perBadge).filter(o => o.holders.length > 0).length;
+  let topId = '', topN = 0;
+  Object.keys(playerTotals).forEach(id => { if (playerTotals[id] > topN) { topN = playerTotals[id]; topId = id; } });
+  return { perBadge, totalDist, unlockedTypes, totalTypes: BADGE_DEFS.length, topId, topN };
+}
+
+function badgesScreenHtml(palSid, pIds) {
+  const ss = seasons(), kid = suiviId(), view = PAL.bview || 'player';
   const selPid = (PAL.pid && pIds.includes(PAL.pid)) ? PAL.pid : (pIds[0] || '');
-  if (selPid) {
-    const scopeLbl = palSid === '*' ? 'Carrière' : ((DB.Saisons[palSid] || curSeason() || {}).libelle || 'Saison');
-    h += '<div class="lbl-row" style="margin-top:10px"><p class="lbl">🏆 Exploits</p><span class="mu">' + esc(scopeLbl) + '</span></div>';
-    h += '<div class="card" id="palExplBox" style="gap:10px"><div style="display:flex;align-items:center;gap:8px">' +
-      '<select id="palExplSel" class="inp" aria-label="Choisir un joueur" style="flex:1;padding-right:34px;font-weight:700">' +
+  let h = '';
+  /* Sélecteur de saison */
+  h += '<div class="scroll-x">' + ss.map(s => '<button type="button" class="chip' + (s.id === palSid ? ' on' : '') + '" data-a="palTSeason" data-id="' + s.id + '">' + esc(s.libelle) + '</button>').join('') +
+    '<button type="button" class="chip' + (palSid === '*' ? ' on' : '') + '" data-a="palTSeason" data-id="*">Toutes</button></div>';
+  /* Double bouton Par joueur / Tous les badges (façon FUT 5V5) */
+  h += '<div class="bg-seg" role="tablist">' +
+    '<button type="button" class="' + (view === 'player' ? 'on' : '') + '" data-a="palBView" data-v="player">🎒 Par joueur</button>' +
+    '<button type="button" class="' + (view === 'all' ? 'on' : '') + '" data-a="palBView" data-v="all">🏅 Tous les badges</button></div>';
+
+  if (!pIds.length) return h + '<div class="empty">Aucun joueur dans cette saison.</div>';
+
+  if (view === 'player') {
+    const allB = badgesFullOf(selPid, palSid);
+    const unlocked = allB.filter(x => x.ok);
+    const pct = Math.round(unlocked.length / BADGE_DEFS.length * 100);
+    const latest = unlocked[0];
+    EXPL = unlocked;
+    const idxMap = {}; unlocked.forEach((b, i) => { idxMap[b.id] = i; });
+
+    /* Carte résumé collection façon FUT 5V5 */
+    h += '<div class="bg-hero"><div class="bg-hero-top"><div><p class="bg-hero-lbl">COLLECTION · ' + esc(pname(selPid).toUpperCase()) + '</p>' +
+      '<div class="bg-prog"><i style="width:' + pct + '%"></i></div></div>' +
+      '<div class="bg-big cd"><b>' + unlocked.length + '</b><span>/' + BADGE_DEFS.length + '</span></div></div>' +
+      '<p class="bg-hero-sub">' + (latest ? 'En vedette : ' + latest.em + ' ' + esc(latest.t) + (latest.s ? ' · ' + esc(latest.s) : '') : 'Aucun badge débloqué pour l\'instant — ça va vite tomber !') + '</p></div>';
+
+    /* Sélecteur de joueur + bouton Fiche */
+    h += '<div class="row" style="gap:8px"><select id="palExplSel" class="inp" aria-label="Choisir un joueur" style="flex:1;padding-right:34px;font-weight:700">' +
       pIds.map(id => {
         const pl = player(id);
-        return '<option value="' + esc(id) + '"' + (id === selPid ? ' selected' : '') + '>' + esc(pl.nom + (pl.numero ? ' · n°' + pl.numero : '') + (pl.poste ? ' (' + posteLbl(pl.poste) + ')' : '')) + '</option>';
+        return '<option value="' + esc(id) + '"' + (id === selPid ? ' selected' : '') + '>' + esc(pl.nom + (id === kid ? ' (suivi)' : '') + (pl.numero ? ' · n°' + pl.numero : '')) + '</option>';
       }).join('') +
-      '</select>' +
-      '<button type="button" class="chip" style="white-space:nowrap" data-a="go" data-s="fiche" data-p=\'{"pid":"' + esc(selPid) + '","sid":"' + esc(palSid) + '"}\'>Fiche ›</button>' +
-      '</div></div>';
-    h += resumeStats(selPid, palSid);
+      '</select><button type="button" class="chip" style="white-space:nowrap;min-height:46px" data-a="go" data-s="fiche" data-p=\'{"pid":"' + esc(selPid) + '","sid":"' + esc(palSid) + '"}\'>Fiche ›</button></div>';
+
+    /* Grilles des badges par catégorie (débloqués + verrouillés façon FUT 5V5) */
+    BADGE_CATS.forEach(cat => {
+      const items = allB.filter(b => b.cat === cat.id);
+      const got = items.filter(b => b.ok).length;
+      h += '<div class="bg-cat-head"><span class="cf">' + esc(cat.title) + '</span><span>' + got + ' / ' + items.length + '</span></div>';
+      h += '<div class="med-grid">';
+      items.forEach(m => {
+        if (m.ok) {
+          h += '<button type="button" class="med-btn" data-a="exploit" data-i="' + idxMap[m.id] + '"><span class="rd-med ' + m.tier + '"><span class="em">' + m.em + '</span>' + (m.badge ? '<span class="x">' + esc(m.badge) + '</span>' : '') + '</span><b>' + esc(m.t) + '</b><small>' + esc(m.s || 'Débloqué') + '</small></button>';
+        } else {
+          h += '<button type="button" class="med-btn off" data-a="medOpen" data-tip="' + esc(m.tip) + '"><span class="rd-med off"><span class="em">' + m.em + '</span><span class="lk">🔒</span></span><b>' + esc(m.t) + '</b><small>' + esc(m.s || 'À débloquer') + '</small></button>';
+        }
+      });
+      h += '</div>';
+    });
+
+    /* Exploits détaillés du joueur (tuiles stats, anneaux, forme récente, meilleur complice) */
+    h += '<div class="bg-cat-head" style="margin-top:6px"><span class="cf">Exploits &amp; forme de ' + esc(pname(selPid)) + '</span><span>' + esc(palSid === '*' ? 'Carrière' : ((DB.Saisons[palSid] || curSeason() || {}).libelle || 'Saison')) + '</span></div>';
+    h += resumeStats(selPid, palSid, { noMedals: true });
+    return h;
+  }
+
+  /* Vue « Tous les badges » (façon FUT 5V5 : qui les a débloqués et combien de fois, en petit prénom) */
+  const sum = badgesAllSummary(pIds, palSid);
+  h += '<div class="bg-hero"><div class="bg-hero-top"><div><p class="bg-hero-lbl">BADGES SORTIS</p>' +
+    '<p class="bg-hero-sub" style="margin-top:4px">' + sum.totalDist + ' badge' + (sum.totalDist > 1 ? 's distribués' : ' distribué') +
+    (sum.topId ? ' · le plus décoré : <b>' + esc(pname(sum.topId)) + '</b> (×' + sum.topN + ')' : '') + '</p></div>' +
+    '<div class="bg-big cd"><b>' + sum.unlockedTypes + '</b><span>/' + sum.totalTypes + '</span></div></div>' +
+    '<p class="bg-hero-hint">Touche un badge pour son détail, un prénom pour voir sa collection.</p></div>';
+
+  BADGE_CATS.forEach(cat => {
+    const defs = BADGE_DEFS.filter(d => d.cat === cat.id);
+    const outCnt = defs.filter(d => sum.perBadge[d.id].holders.length > 0).length;
+    h += '<div class="bg-cat-head"><span class="cf">' + esc(cat.title) + '</span><span>' + outCnt + ' / ' + defs.length + ' sorti' + (outCnt > 1 ? 's' : '') + '</span></div>';
+    defs.forEach(d => {
+      const o = sum.perBadge[d.id], hs = o.holders, unlocked = hs.length > 0;
+      const maxC = unlocked ? hs[0].count : 0;
+      const meta = unlocked
+        ? '×' + o.total + ' · ' + hs.length + ' joueur' + (hs.length > 1 ? 's' : '')
+        : 'Pas encore débloqué · ' + d.tip;
+      h += '<div class="card bg-card' + (unlocked ? '' : ' off') + '">' +
+        '<button type="button" class="bg-card-top" data-a="palBInfo" data-id="' + esc(d.id) + '">' +
+        '<span class="rd-med ' + (unlocked ? d.tier : 'off') + '"><span class="em">' + d.em + '</span>' + (unlocked ? '' : '<span class="lk">🔒</span>') + '</span>' +
+        '<div class="bg-card-meta"><b>' + esc(d.t) + '</b><small>' + esc(meta) + '</small></div></button>';
+      if (unlocked) {
+        h += '<div class="bg-holders">' + hs.map(u => {
+          const isLead = maxC > 1 && u.count === maxC;
+          const isMe = u.id === kid;
+          const cntTxt = u.isStreak ? ' ' + u.count + '×' : (u.count > 1 ? ' ×' + u.count : '');
+          return '<button type="button" class="bg-pill' + (isLead ? ' lead' : '') + (isMe ? ' me' : '') + '" data-a="palBPick" data-id="' + esc(u.id) + '">' +
+            (isLead ? '👑 ' : '') + esc(u.nom) + (cntTxt ? '<b>' + esc(cntTxt) + '</b>' : '') + '</button>';
+        }).join('') + '</div>';
+      }
+      h += '</div>';
+    });
+  });
+  return h;
+}
+
+SCREENS.palmares = () => {
+  const ss = seasons(), pid = suiviId(), cs = reg('saison');
+  const palSid = PAL.sid || cs, pTab = PAL.tab || 'pal';
+  let h = topBar('Palmarès', ss.length + ' saison' + (ss.length > 1 ? 's' : '') + ' · ' + new Set(ss.map(s => s.club)).size + ' club' + (new Set(ss.map(s => s.club)).size > 1 ? 's' : ''));
+  h += '<div class="main">';
+  /* Onglets de la salle des trophées : Palmarès | Badges */
+  h += '<div class="pal-tabs" role="tablist">' +
+    '<button type="button" class="' + (pTab === 'pal' ? 'on' : '') + '" data-a="palTab" data-t="pal">🏆 Palmarès</button>' +
+    '<button type="button" class="' + (pTab === 'badges' ? 'on' : '') + '" data-a="palTab" data-t="badges">🎖️ Badges</button></div>';
+
+  if (pTab === 'badges') {
+    const pIds = palPlayerIds(palSid);
+    h += badgesScreenHtml(palSid, pIds);
+  } else {
+    ss.forEach(s => { h += seasonCardHtml(s); });
+    if (pid && player(pid)) {
+      const car = stats('*', pid);
+      h += '<div class="card" style="flex-direction:row;align-items:center"><div style="flex:1"><div style="font-weight:700">Carrière de ' + esc(pname(pid)) + '</div><p class="mu sci" style="gap:8px;margin-top:3px"><span>' + car.mj + ' matchs</span><span>·</span>' + bpIcons(car.b, car.pd, true) + '</p></div><button type="button" class="chip" data-a="go" data-s="fiche" data-p=\'{"pid":"' + esc(pid) + '","t":"det","sid":"*"}\'>Détail</button></div>';
+    }
+    h += playersTable(PAL);
   }
   h += '</div>';
   return {
@@ -400,7 +553,7 @@ SCREENS.palmares = () => {
   };
 };
 /* tableau des joueurs, triable en touchant l'en-tête d'une colonne */
-const PAL = { sid: '', k: 'mj', dir: -1, cat: 'gen', pid: '' };
+const PAL = { sid: '', k: 'mj', dir: -1, cat: 'gen', pid: '', tab: 'pal', bview: 'player' };
 const PCOLS_ALL = {
   mj: ['mj', 'MJ', 'Matchs joués'],
   b: ['b', 'Buts', 'Buts marqués'],
@@ -453,6 +606,30 @@ ACT.palSort = (el, d) => { if (PAL.k === d.k) PAL.dir = -PAL.dir; else { PAL.k =
 ACT.palTSeason = (el, d) => { PAL.sid = d.id; render(); };
 ACT.palCat = (el, d) => { if (PCATS[d.k]) { PAL.cat = d.k; PAL.k = PCATS[d.k].def; PAL.dir = -1; render(); } };
 ACT.palSeason = (el, d) => { NAV = [{ s: 'list', p: { sid: d.id } }]; render(); };
+ACT.palTab = (el, d) => { PAL.tab = d.t === 'badges' ? 'badges' : 'pal'; render(); };
+ACT.palBView = (el, d) => { PAL.bview = d.v === 'all' ? 'all' : 'player'; render(); };
+ACT.palBPick = (el, d) => {
+  if (!d.id || !player(d.id)) return;
+  PAL.pid = d.id; PAL.tab = 'badges'; PAL.bview = 'player';
+  closeSheet(); render(); window.scrollTo(0, 0);
+};
+ACT.palBInfo = (el, d) => {
+  const def = BADGE_DEFS.find(x => x.id === d.id); if (!def) return;
+  const palSid = PAL.sid || reg('saison'), pIds = palPlayerIds(palSid);
+  const sum = badgesAllSummary(pIds, palSid), o = sum.perBadge[def.id], hs = o ? o.holders : [];
+  let h = '<div class="row" style="gap:12px"><span class="rd-med ' + (hs.length ? def.tier : 'off') + '"><span class="em">' + def.em + '</span></span>' +
+    '<div style="flex:1"><h2 style="margin:0">' + esc(def.t) + '</h2><p class="mu" style="margin-top:2px">' + esc(def.tip) + '</p></div></div>';
+  if (hs.length) {
+    h += '<div style="display:flex;flex-direction:column;gap:6px">' + hs.map((u, i) => {
+      const cnt = u.isStreak ? u.count + ' matchs de suite' : (u.count > 1 ? '×' + u.count : 'Débloqué');
+      return '<button type="button" class="it" data-a="palBPick" data-id="' + esc(u.id) + '"><div class="grow"><div class="t1">' + (i === 0 && u.count > 1 ? '👑 ' : '') + esc(u.nom) + '</div><p class="mu">' + esc(u.s || cnt) + '</p></div><span class="cd" style="font-size:18px;color:var(--c2)">' + esc(u.isStreak ? u.count + '×' : '×' + u.count) + '</span></button>';
+    }).join('') + '</div>';
+  } else {
+    h += '<div class="empty">Aucun joueur n\'a encore débloqué ce badge sur cette période.</div>';
+  }
+  h += '<button type="button" class="btn2" data-a="sheetClose">Fermer</button>';
+  openSheet(h);
+};
 
 /* ---------- réglages ---------- */
 function displaySettingsCard(adm) {
