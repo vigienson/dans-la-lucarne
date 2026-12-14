@@ -1,6 +1,6 @@
 /* Dans la Lucarne : données, synchronisation avec le Google Sheet, outils communs */
 'use strict';
-const VERSION_APP = '4.6';
+const VERSION_APP = '4.7';
 const API_URL = ((window.PFT_CONFIG || {}).apiUrl || '').trim();
 const TABLES = ['Reglages', 'Saisons', 'Joueurs', 'Rencontres', 'Matchs', 'Buts', 'Images', 'Parents', 'Propositions'];
 
@@ -59,7 +59,7 @@ const isCoach = () => userRole() === 'coach';
 const isAdmin = () => userRole() === 'admin';
 const canManage = () => isAdmin() || isCoach();
 /* actions permises en consultation parent (les autres sont cachées et bloquées ; le script refuse aussi) */
-const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'listFilter', 'listSeason', 'mTab', 'openEvent', 'openMatch', 'openLiveScore', 'lsTab', 'lsRefresh', 'lsSound', 'lsWake', 'lsReplay', 'lsAudioUnlock', 'palSeason', 'palSort', 'palTSeason', 'palCat', 'palTab', 'palBView', 'palBPick', 'palBInfo', 'shareImg', 'shareTxt', 'shareCompo', 'shareFiche', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'medOpen', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut', 'themeToggle', 'seasonOptOut', 'seasonBarClose', 'seasonBarGo', 'cView', 'sqView', 'sqPoste', 'playMatchHl', 'playEventHl', 'redacOpen', 'redacShare']);
+const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'listFilter', 'listSeason', 'mTab', 'openEvent', 'openMatch', 'openLiveScore', 'lsTab', 'lsRefresh', 'lsSound', 'lsWake', 'lsReplay', 'lsAudioUnlock', 'palSeason', 'palSort', 'palTSeason', 'palCat', 'palTab', 'palBView', 'palBPick', 'palBInfo', 'palBStep', 'palBList', 'shareImg', 'shareTxt', 'shareCompo', 'shareFiche', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'medOpen', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut', 'themeToggle', 'seasonOptOut', 'seasonBarClose', 'seasonBarGo', 'cView', 'sqView', 'sqPoste', 'playMatchHl', 'playEventHl', 'redacOpen', 'redacShare']);
 const RO_SCREENS = new Set(['home', 'list', 'event', 'match', 'live', 'livescore', 'squad', 'fiche', 'palmares', 'settings', 'welcome', 'acces']);
 /* écrans et actions réservés exclusivement à l'administrateur (refusés au Coach comme au Parent) */
 const ADMIN_ONLY_SCREENS = new Set(['setup', 'endSeason', 'parents', 'props', 'themes']);
@@ -890,7 +890,12 @@ function toast(msg, actLbl, fn) {
   }
   toastT = setTimeout(() => t.hidden = true, actLbl ? 5000 : 2600);
 }
-function openSheet(html) { const s = $('#sheet'); s.innerHTML = '<div class="pan" role="dialog" aria-modal="true"><div class="grab"></div>' + html + '</div>'; s.hidden = false; }
+function openSheet(html) {
+  const s = $('#sheet');
+  s.innerHTML = '<div class="pan" role="dialog" aria-modal="true"><div class="sheet-top"><div class="grab"></div><button type="button" class="sheet-x" data-a="sheetClose" aria-label="Fermer">✕</button></div><div class="sheet-body">' + html + '</div></div>';
+  s.hidden = false;
+  s.onclick = ev => { if (ev.target === s) closeSheet(); };
+}
 function closeSheet() { const s = $('#sheet'); s.hidden = true; s.innerHTML = ''; render(); }
 function confirmBox(title, text, okLbl, danger) {
   return new Promise(ok => {

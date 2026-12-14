@@ -291,13 +291,25 @@ function medalsOf(pid, sid) {
 let EXPL = [];
 ACT.exploit = (el, d) => {
   const x = EXPL[+d.i]; if (!x) return;
-  if (x.ev && x.ev.length === 1) return ACT.openEvent(null, { id: x.ev[0].id });
-  if (x.ms && x.ms.length === 1) return ACT.openMatch(null, { id: x.ms[0].m.id });
+  const def = BADGE_DEFS.find(b => b.id === x.id);
+  const rule = (def && def.tip) || x.tip || '';
   const items = x.ev ? x.ev.map(e => '<button type="button" class="it" data-a="openEvent" data-id="' + e.id + '">' + typeIcon(e.type) + '<div class="grow"><div class="t1">' + esc(evTitle(e)) + '</div><p class="mu">' + esc(fdate(e.date)) + '</p></div></button>')
     : (x.ms || []).map(r => { const sc = score(r.m); return '<button type="button" class="it" data-a="openMatch" data-id="' + r.m.id + '">' + typeIcon(r.e.type) + '<div class="grow"><div class="t1">vs ' + esc(r.m.adversaire || '?') + '</div><p class="mu">' + esc(fdate(r.e.date) + (r.e.type !== 'amical' ? ' · ' + evTitle(r.e) : '')) + '</p></div><span class="sci">' + icBP(r.x.b, r.x.pd) + '</span><span class="cd ' + RCLS[result(r.m)] + '" style="font-size:20px;margin-left:8px">' + sc.p + '-' + sc.c + '</span></button>'; });
-  openSheet('<h2>' + (x.em ? x.em + ' ' : '') + esc(x.t) + '</h2><p class="mu">' + esc(x.s) + '</p><div style="display:flex;flex-direction:column;gap:8px">' + items.join('') + '</div><button type="button" class="btn2" data-a="sheetClose">Fermer</button>');
+  openSheet('<div class="row" style="gap:12px"><span class="rd-med ' + (x.tier || 'gold') + '"><span class="em">' + (x.em || '🏅') + '</span>' + (x.badge ? '<span class="x">' + esc(x.badge) + '</span>' : '') + '</span>' +
+    '<div style="flex:1;min-width:0"><h2 style="margin:0">' + esc(x.t) + '</h2>' + (x.s ? '<p class="mu" style="margin-top:2px">' + esc(x.s) + '</p>' : '') + '</div></div>' +
+    (rule ? '<div class="bg-rule"><b>🎯 Comment le débloquer</b><span>' + esc(rule) + '</span></div>' : '') +
+    (items.length ? '<div style="display:flex;flex-direction:column;gap:8px">' + items.join('') + '</div>' : '') +
+    '<button type="button" class="btn2" data-a="sheetClose">Fermer</button>');
 };
-ACT.medOpen = (el, d) => { if (d.tip) toast('🔒 ' + d.tip); };
+ACT.medOpen = (el, d) => {
+  const def = BADGE_DEFS.find(b => b.id === d.id);
+  const em = (def && def.em) || d.em || '🔒', ttl = (def && def.t) || d.t || 'Badge à débloquer', rule = d.tip || (def && def.tip) || '';
+  if (!rule) return;
+  openSheet('<div class="row" style="gap:12px"><span class="rd-med off"><span class="em">' + em + '</span><span class="lk">🔒</span></span>' +
+    '<div style="flex:1;min-width:0"><h2 style="margin:0">' + esc(ttl) + '</h2><p class="mu" style="margin-top:2px">' + esc(d.s || 'Pas encore débloqué') + '</p></div></div>' +
+    '<div class="bg-rule"><b>🎯 Comment le débloquer</b><span>' + esc(rule) + '</span></div>' +
+    '<button type="button" class="btn2" data-a="sheetClose">Fermer</button>');
+};
 function ring(pct, col, icon, val, lbl) {
   const p = Math.max(0, Math.min(100, Math.round(pct)));
   return '<div class="ring-w"><div class="ring" style="background:conic-gradient(' + col + ' 0 ' + p + '%, var(--s2) ' + p + '% 100%)"><div><span class="ri">' + icon + '</span><b>' + val + '</b></div></div><span>' + lbl + '</span></div>';
@@ -351,7 +363,7 @@ function resumeStats(pid, sid, opts) {
         h += '<button type="button" class="med-btn" data-a="exploit" data-i="' + i + '"><span class="rd-med ' + m.tier + '"><span class="em">' + m.em + '</span>' + (m.badge ? '<span class="x">' + esc(m.badge) + '</span>' : '') + '</span><b>' + esc(m.t) + '</b><small>' + esc(m.s) + '</small></button>';
       });
       M.locked.forEach(m => {
-        h += '<button type="button" class="med-btn off" data-a="medOpen" data-tip="' + esc(m.tip) + '"><span class="rd-med off"><span class="em">' + m.em + '</span><span class="lk">🔒</span></span><b>' + esc(m.t) + '</b><small>' + esc(m.s || 'À débloquer') + '</small></button>';
+        h += '<button type="button" class="med-btn off" data-a="medOpen" data-id="' + esc(m.id || '') + '" data-t="' + esc(m.t) + '" data-s="' + esc(m.s || '') + '" data-tip="' + esc(m.tip) + '"><span class="rd-med off"><span class="em">' + m.em + '</span><span class="lk">🔒</span></span><b>' + esc(m.t) + '</b><small>' + esc(m.s || 'À débloquer') + '</small></button>';
       });
       h += '</div>';
     }
@@ -508,23 +520,28 @@ function badgesScreenHtml(palSid, pIds) {
     const allB = badgesFullOf(selPid, palSid);
     const unlocked = allB.filter(x => x.ok);
     const pct = Math.round(unlocked.length / BADGE_DEFS.length * 100);
-    const latest = unlocked[0];
+    const pl = player(selPid) || {}, pIdx = Math.max(0, pIds.indexOf(selPid));
+    const multi = pIds.length > 1;
     EXPL = unlocked;
     const idxMap = {}; unlocked.forEach((b, i) => { idxMap[b.id] = i; });
 
-    /* Carte résumé collection façon FUT 5V5 */
-    h += '<div class="bg-hero"><div class="bg-hero-top"><div><p class="bg-hero-lbl">COLLECTION · ' + esc(pname(selPid).toUpperCase()) + '</p>' +
-      '<div class="bg-prog"><i style="width:' + pct + '%"></i></div></div>' +
-      '<div class="bg-big cd"><b>' + unlocked.length + '</b><span>/' + BADGE_DEFS.length + '</span></div></div>' +
-      '<p class="bg-hero-sub">' + (latest ? 'En vedette : ' + latest.em + ' ' + esc(latest.t) + (latest.s ? ' · ' + esc(latest.s) : '') : 'Aucun badge débloqué pour l\'instant — ça va vite tomber !') + '</p></div>';
+    /* Sélecteur joueur sticky avec flèches ‹ › + swipe horizontal + prénom bien mis en avant */
+    const dots = multi && pIds.length <= 14 ? '<div class="bg-dots">' + pIds.map((id, i) => '<i class="' + (i === pIdx ? 'on' : '') + '"></i>').join('') + '</div>' : '';
+    h += '<div class="bg-pswitch">' +
+      '<div class="bg-ps-row">' +
+      '<button type="button" class="bg-arr" data-a="palBStep" data-d="-1"' + (multi ? '' : ' disabled') + ' aria-label="Joueur précédent">‹</button>' +
+      '<button type="button" class="bg-ps-mid" data-a="palBList" aria-label="Choisir un joueur">' +
+      '<div class="bg-ps-name">' + esc(pl.nom || '') + (pl.numero ? ' <span class="num">n°' + esc(pl.numero) + '</span>' : '') + (selPid === kid ? ' <span class="star">★</span>' : '') + '</div>' +
+      '<div class="bg-ps-sub"><b>' + unlocked.length + '/' + BADGE_DEFS.length + '</b> badges' + (multi ? ' · ' + (pIdx + 1) + '/' + pIds.length + ' · ← glisser →' : '') + '</div>' +
+      '</button>' +
+      '<button type="button" class="bg-arr" data-a="palBStep" data-d="1"' + (multi ? '' : ' disabled') + ' aria-label="Joueur suivant">›</button>' +
+      '</div>' +
+      '<div class="bg-ps-foot"><div class="bg-prog" style="margin:0;flex:1"><i style="width:' + pct + '%"></i></div>' +
+      '<button type="button" class="chip" style="min-height:30px;padding:0 10px;font-size:12px" data-a="go" data-s="fiche" data-p=\'{"pid":"' + esc(selPid) + '","sid":"' + esc(palSid) + '"}\'>Fiche ›</button></div>' +
+      dots + '</div>';
 
-    /* Sélecteur de joueur + bouton Fiche */
-    h += '<div class="row" style="gap:8px"><select id="palExplSel" class="inp" aria-label="Choisir un joueur" style="flex:1;padding-right:34px;font-weight:700">' +
-      pIds.map(id => {
-        const pl = player(id);
-        return '<option value="' + esc(id) + '"' + (id === selPid ? ' selected' : '') + '>' + esc(pl.nom + (id === kid ? ' (suivi)' : '') + (pl.numero ? ' · n°' + pl.numero : '')) + '</option>';
-      }).join('') +
-      '</select><button type="button" class="chip" style="white-space:nowrap;min-height:46px" data-a="go" data-s="fiche" data-p=\'{"pid":"' + esc(selPid) + '","sid":"' + esc(palSid) + '"}\'>Fiche ›</button></div>';
+    /* Zone swipeable pour changer de joueur en glissant gauche/droite */
+    h += '<div id="palBadgesSwipe" class="bg-swipe-zone">';
 
     /* Grilles des badges par catégorie (débloqués + verrouillés façon FUT 5V5) */
     BADGE_CATS.forEach(cat => {
@@ -536,7 +553,7 @@ function badgesScreenHtml(palSid, pIds) {
         if (m.ok) {
           h += '<button type="button" class="med-btn" data-a="exploit" data-i="' + idxMap[m.id] + '"><span class="rd-med ' + m.tier + '"><span class="em">' + m.em + '</span>' + (m.badge ? '<span class="x">' + esc(m.badge) + '</span>' : '') + '</span><b>' + esc(m.t) + '</b><small>' + esc(m.s || 'Débloqué') + '</small></button>';
         } else {
-          h += '<button type="button" class="med-btn off" data-a="medOpen" data-tip="' + esc(m.tip) + '"><span class="rd-med off"><span class="em">' + m.em + '</span><span class="lk">🔒</span></span><b>' + esc(m.t) + '</b><small>' + esc(m.s || 'À débloquer') + '</small></button>';
+          h += '<button type="button" class="med-btn off" data-a="medOpen" data-id="' + esc(m.id) + '" data-t="' + esc(m.t) + '" data-s="' + esc(m.s || '') + '" data-tip="' + esc(m.tip) + '"><span class="rd-med off"><span class="em">' + m.em + '</span><span class="lk">🔒</span></span><b>' + esc(m.t) + '</b><small>' + esc(m.s || 'À débloquer') + '</small></button>';
         }
       });
       h += '</div>';
@@ -545,6 +562,7 @@ function badgesScreenHtml(palSid, pIds) {
     /* Exploits détaillés du joueur (tuiles stats, anneaux, forme récente, meilleur complice) */
     h += '<div class="bg-cat-head" style="margin-top:6px"><span class="cf">Exploits &amp; forme de ' + esc(pname(selPid)) + '</span><span>' + esc(palSid === '*' ? 'Carrière' : ((DB.Saisons[palSid] || curSeason() || {}).libelle || 'Saison')) + '</span></div>';
     h += resumeStats(selPid, palSid, { noMedals: true });
+    h += '</div>';
     return h;
   }
 
@@ -610,11 +628,32 @@ SCREENS.palmares = () => {
   return {
     html: h, tab: 'palmares',
     after() {
-      const sel = $('#palExplSel');
-      if (sel) sel.onchange = () => { PAL.pid = sel.value; render(); };
+      const sw = $('#palBadgesSwipe');
+      if (sw) {
+        let sx = 0, sy = 0, ok = false;
+        sw.addEventListener('touchstart', e => {
+          if (e.touches.length !== 1) return;
+          sx = e.touches[0].clientX; sy = e.touches[0].clientY; ok = true;
+        }, { passive: true });
+        sw.addEventListener('touchend', e => {
+          if (!ok || !e.changedTouches.length) return;
+          ok = false;
+          const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.35) stepBadgePlayer(dx < 0 ? 1 : -1);
+        }, { passive: true });
+      }
     }
   };
 };
+function stepBadgePlayer(delta) {
+  const palSid = PAL.sid || reg('saison'), pIds = palPlayerIds(palSid);
+  if (pIds.length < 2) return;
+  const i = Math.max(0, pIds.indexOf(PAL.pid || pIds[0]));
+  PAL.pid = pIds[(i + delta + pIds.length) % pIds.length];
+  const y = window.scrollY;
+  render();
+  requestAnimationFrame(() => window.scrollTo(0, y));
+}
 /* tableau des joueurs, triable en touchant l'en-tête d'une colonne */
 const PAL = { sid: '', k: 'mj', dir: -1, cat: 'gen', pid: '', tab: 'pal', bview: 'player' };
 const PCOLS_ALL = {
@@ -682,6 +721,21 @@ ACT.palBPick = (el, d) => {
   if (!d.id || !player(d.id)) return;
   PAL.pid = d.id; PAL.tab = 'badges'; PAL.bview = 'player';
   closeSheet(); render(); window.scrollTo(0, 0);
+};
+ACT.palBStep = (el, d) => stepBadgePlayer(+d.d || 1);
+ACT.palBList = () => {
+  const palSid = PAL.sid || reg('saison'), pIds = palPlayerIds(palSid), kid = suiviId();
+  const selPid = (PAL.pid && pIds.includes(PAL.pid)) ? PAL.pid : (pIds[0] || '');
+  let h = '<h2>Choisir un joueur</h2><div style="display:flex;flex-direction:column;gap:8px">';
+  pIds.forEach(id => {
+    const pl = player(id), cnt = badgesFullOf(id, palSid).filter(b => b.ok).length;
+    h += '<button type="button" class="it' + (id === selPid ? ' live' : '') + '" data-a="palBPick" data-id="' + esc(id) + '">' +
+      '<span class="tok' + (id === kid ? ' me' : '') + '">' + esc(pl.numero || initials(pl.nom)) + '</span>' +
+      '<div class="grow"><div class="t1">' + esc(pl.nom) + (id === kid ? ' ★' : '') + '</div><p class="mu">' + esc(posteLbl(pl.poste)) + '</p></div>' +
+      '<span class="cd" style="font-size:18px;color:var(--c2)">' + cnt + '/' + BADGE_DEFS.length + '</span></button>';
+  });
+  h += '</div><button type="button" class="btn2" data-a="sheetClose">Fermer</button>';
+  openSheet(h);
 };
 ACT.palBInfo = (el, d) => {
   const def = BADGE_DEFS.find(x => x.id === d.id); if (!def) return;
