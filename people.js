@@ -566,13 +566,9 @@ function badgesScreenHtml(palSid, pIds) {
     return h;
   }
 
-  /* Vue « Tous les badges » (façon FUT 5V5 : qui les a débloqués et combien de fois, en petit prénom) */
+  /* Vue « Tous les badges » : qui les a débloqués et combien de fois, en petit prénom (sans encart de classement global) */
   const sum = badgesAllSummary(pIds, palSid);
-  h += '<div class="bg-hero"><div class="bg-hero-top"><div><p class="bg-hero-lbl">BADGES SORTIS</p>' +
-    '<p class="bg-hero-sub" style="margin-top:4px">' + sum.totalDist + ' badge' + (sum.totalDist > 1 ? 's distribués' : ' distribué') +
-    (sum.topId ? ' · le plus décoré : <b>' + esc(pname(sum.topId)) + '</b> (×' + sum.topN + ')' : '') + '</p></div>' +
-    '<div class="bg-big cd"><b>' + sum.unlockedTypes + '</b><span>/' + sum.totalTypes + '</span></div></div>' +
-    '<p class="bg-hero-hint">Touche un badge pour son détail, un prénom pour voir sa collection.</p></div>';
+  h += '<p class="mu" style="margin:-2px 2px 0;font-size:13px">Touche un badge pour son détail, un prénom pour voir sa collection.</p>';
 
   BADGE_CATS.forEach(cat => {
     const defs = BADGE_DEFS.filter(d => d.cat === cat.id);
