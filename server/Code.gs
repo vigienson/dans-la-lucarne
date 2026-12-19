@@ -13,7 +13,7 @@
 const CODE_ACCES = 'A_CHANGER';   // ← Thomas : remplace A_CHANGER par TON code administrateur (8 caractères minimum, garde-le pour toi)
 
 const APP = 'Dans la Lucarne';
-const VERSION_SCRIPT = '5.0';
+const VERSION_SCRIPT = '5.1';
 const DOSSIER_IMAGES = 'Dans la Lucarne - images';
 
 /* Onglets du Google Sheet et leurs colonnes (la 1re colonne est toujours l'identifiant) */
@@ -216,7 +216,7 @@ function sync_(ops, moi, dev) {
     });
     /* Préparer les notifications à envoyer (envoyées juste après libération du verrou pour ne pas ralentir les autres appels) */
     try { pushPlan = buildPushPlan_(ops, res, pre, T, moi, dev); } catch (e) { pushPlan = null; }
-    out = { tables: exportPour_(readAll_(T), moi), results: res, version: VERSION_SCRIPT, serverTime: Date.now(), moi: moiPublic_(moi) };
+    const out = { tables: exportPour_(readAll_(T), moi, T), results: res, version: VERSION_SCRIPT, serverTime: Date.now(), moi: moiPublic_(moi) };
     if (moi.role === 'admin') {
       out.sheetUrl = SpreadsheetApp.getActive().getUrl();
       out.pushStats = pushStats_(T);
@@ -224,12 +224,33 @@ function sync_(ops, moi, dev) {
   } finally {
     lock.releaseLock();
   }
-  /* Envoi HTTP FCM hors verrou (rapide, en parallèle) + nettoyage éventuel des jetons expirés */
+  /* Envoi HTTP FCM hors verrou (rapide, en parallèle) + journal du dernier envoi + nettoyage des jetons expirés */
   if (pushPlan && pushPlan.length) {
     try {
-      const bad = sendPushBatch_(pushPlan);
-      if (bad.length) cleanupBadTokens_(bad);
-    } catch (e) {}
+      const r = sendPushBatch_(pushPlan, true);
+      if (r.bad.length) cleanupBadTokens_(r.bad);
+      try {
+        CacheService.getScriptCache().put('push_last', JSON.stringify({
+          at: Date.now(),
+          kind: pushPlan[0].kind || '',
+          title: String(pushPlan[0].title || '').slice(0, 80),
+          sent: r.ok,
+          total: pushPlan.length,
+          err: r.err || ''
+        }), 86400 * 7);
+      } catch (e) {}
+    } catch (e) {
+      try {
+        CacheService.getScriptCache().put('push_last', JSON.stringify({
+          at: Date.now(),
+          kind: pushPlan[0].kind || '',
+          title: String(pushPlan[0].title || '').slice(0, 80),
+          sent: 0,
+          total: pushPlan.length,
+          err: msg_(e).slice(0, 120)
+        }), 86400 * 7);
+      } catch (e2) {}
+    }
   }
   return out;
 }
@@ -319,10 +340,27 @@ function dossier_() {
   return it.hasNext() ? it.next() : DriveApp.createFolder(DOSSIER_IMAGES);
 }
 
-function exportPour_(tabs, moi) {
+function exportPour_(tabs, moi, T) {
+  let pushByParent = null;
+  if (moi.role === 'admin') {
+    pushByParent = {};
+    try {
+      const XP = load_('Push', T || {}), HP = function (h) { return XP.head.indexOf(h); };
+      XP.rows.forEach(function (r) {
+        if (String(r[HP('actif')]) === 'non' || !r[HP('token')]) return;
+        const pid = String(r[HP('parent')] || '');
+        if (!pid) return;
+        pushByParent[pid] = (pushByParent[pid] || 0) + 1;
+      });
+    } catch (e) {}
+  }
   tabs.Parents = (tabs.Parents || []).filter(function (p) { return moi.role === 'admin' || p.id === moi.id; }).map(function (p) {
     const o = { id: p.id, nom: p.nom, enfants: p.enfants || [], admin: p.admin, actif: p.actif, creeLe: p.creeLe };
-    if (moi.role === 'admin') { o.lien = p.jeton ? 'oui' : ''; o.appareils = (p.appareils || []).length; }
+    if (moi.role === 'admin') {
+      o.lien = p.jeton ? 'oui' : '';
+      o.appareils = (p.appareils || []).length;
+      o.pushCount = pushByParent && pushByParent[p.id] ? pushByParent[p.id] : 0;
+    }
     return o;
   });
   if (moi.role !== 'admin') tabs.Propositions = (tabs.Propositions || []).filter(function (x) { return x.parent === moi.id; });
@@ -524,7 +562,9 @@ function pushStats_(T) {
     else if (role === 'coach') coachs++;
     else parents++;
   });
-  return { ready: !!fcmCfg_(), total: total, parents: parents, coachs: coachs, admins: admins };
+  let last = null;
+  try { const raw = CacheService.getScriptCache().get('push_last'); if (raw) last = JSON.parse(raw); } catch (e) {}
+  return { ready: !!fcmCfg_(), total: total, parents: parents, coachs: coachs, admins: admins, last: last };
 }
 
 function testPush_(token, moi) {
@@ -548,10 +588,10 @@ function testPush_(token, moi) {
   return { sent: true };
 }
 
-function sendPushBatch_(messages) {
-  if (!messages || !messages.length) return [];
+function sendPushBatch_(messages, withStats) {
+  if (!messages || !messages.length) return withStats ? { bad: [], ok: 0, err: '' } : [];
   const cfg = fcmCfg_();
-  if (!cfg) return [];
+  if (!cfg) return withStats ? { bad: [], ok: 0, err: 'FCM non configuré' } : [];
   const accessToken = fcmAccessToken_(cfg);
   const url = 'https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(cfg.projectId) + '/messages:send';
   const reqs = messages.map(function (m) {
@@ -581,15 +621,17 @@ function sendPushBatch_(messages) {
   });
   const resps = UrlFetchApp.fetchAll(reqs);
   const bad = [];
+  let ok = 0, err = '';
   resps.forEach(function (r, idx) {
     const code = r.getResponseCode();
-    if (code >= 200 && code < 300) return;
+    if (code >= 200 && code < 300) { ok++; return; }
     const txt = r.getContentText() || '';
+    if (!err) err = 'HTTP ' + code + ' ' + txt.slice(0, 90);
     if (code === 404 || txt.indexOf('UNREGISTERED') >= 0 || txt.indexOf('INVALID_ARGUMENT') >= 0 || txt.indexOf('registration-token-not-registered') >= 0) {
       bad.push(messages[idx].token);
     }
   });
-  return bad;
+  return withStats ? { bad: bad, ok: ok, err: err } : bad;
 }
 
 function cleanupBadTokens_(badTokens) {

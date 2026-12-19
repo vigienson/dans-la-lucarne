@@ -361,6 +361,10 @@ SCREENS.list = p => {
   let o = { v: 0, n: 0, d: 0, bp: 0, bc: 0, mj: 0 };
   evs.forEach(e => matchesOf(e.id).filter(isDone).forEach(m => { const s = score(m); o.mj++; o[result(m).toLowerCase()]++; o.bp += s.p; o.bc += s.c; }));
   h += summaryBoard(o);
+  const amCount = canManage() ? eventsOf(sid).filter(e => e.type === 'amical' && matchesOf(e.id).length > 0).length : 0;
+  if (amCount >= 2 && (f === 'all' || f === 'amical')) {
+    h += '<button type="button" class="btn2" style="min-height:42px;font-size:14px" data-a="mergeAmicaux" data-sid="' + esc(sid) + '">📦 Regrouper des matchs amicaux en plateau</button>';
+  }
   if (!evs.length) h += '<div class="empty">Aucune rencontre' + (f !== 'all' ? ' de ce type' : '') + ' sur cette saison.</div>';
   let month = '';
   evs.forEach(e => { const mo = monthLbl(e.date); if (mo !== month) { month = mo; h += '<p class="lbl">' + esc(mo) + '</p>'; } h += evItem(e); });
@@ -369,6 +373,71 @@ SCREENS.list = p => {
 };
 ACT.listSeason = (el, d) => { cur().p.sid = d.id; render(); };
 ACT.listFilter = (el, d) => { cur().p.f = d.f; render(); };
+/* V5.1 : regrouper 2+ matchs amicaux existants sous un même Plateau sans perdre aucun but/compo/chrono */
+ACT.mergeAmicaux = (el, d) => {
+  const sid = d.sid || cur().p.sid || reg('saison');
+  const ams = eventsOf(sid).filter(e => e.type === 'amical' && matchesOf(e.id).length > 0)
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.heure || '').localeCompare(String(a.heure || '')));
+  if (ams.length < 2) return toast('Il faut au moins 2 matchs amicaux à regrouper.');
+  /* Pré-cocher automatiquement les amicaux de la date la plus récente comptant ≥ 2 matchs */
+  const byDate = {};
+  ams.forEach(e => { const k = e.date || ''; (byDate[k] = byDate[k] || []).push(e.id); });
+  const bestDate = Object.keys(byDate).sort().reverse().find(k => byDate[k].length >= 2) || (ams[0].date || '');
+  const preSel = new Set(bestDate && byDate[bestDate].length >= 2 ? byDate[bestDate] : [ams[0].id, ams[1].id]);
+  const refEv = ams.find(e => preSel.has(e.id)) || ams[0];
+  const defTitle = refEv.date ? 'Plateau du ' + fdate(refEv.date, true) : 'Plateau';
+  let h = '<h2>Regrouper en plateau</h2>' +
+    '<p class="mu">Coche les matchs amicaux à réunir : tous les buts, passes D, compos et historiques sont conservés.</p>' +
+    '<div class="field"><label for="mpTitre">Nom du plateau</label><input id="mpTitre" class="inp" value="' + esc(defTitle) + '" placeholder="ex. Plateau de Bussy" autocomplete="off"></div>' +
+    '<div class="row"><div class="field" style="flex:1"><label for="mpDate">Date</label><input id="mpDate" type="date" class="inp" value="' + esc(refEv.date || todayIso()) + '"></div>' +
+    '<div class="field" style="flex:1"><label for="mpLieu">Lieu</label><select id="mpLieu" class="inp">' + Object.keys(LIEU_LBL).map(k => '<option value="' + k + '"' + (k === refEv.lieu ? ' selected' : '') + '>' + LIEU_LBL[k] + '</option>').join('') + '</select></div></div>' +
+    '<div class="field"><span class="flab">Matchs amicaux à regrouper</span><div style="display:flex;flex-direction:column;gap:6px">' +
+    ams.map(e => {
+      const m = matchesOf(e.id)[0], s = m ? score(m) : { p: 0, c: 0 };
+      const lbl = 'vs ' + (m ? m.adversaire : e.titre || '?');
+      const sub = [fdate(e.date, true), e.heure, isDone(m) ? s.p + '–' + s.c : 'en cours'].filter(Boolean).join(' · ');
+      return '<label class="row" style="min-height:46px;padding:8px 10px;border-radius:12px;background:var(--s2);border:1px solid var(--line);gap:10px">' +
+        '<input type="checkbox" class="mp-chk" value="' + esc(e.id) + '"' + (preSel.has(e.id) ? ' checked' : '') + ' style="width:22px;height:22px;accent-color:var(--c2);flex:none">' +
+        '<span style="flex:1;min-width:0"><b style="display:block;font-size:15px">' + esc(lbl) + '</b><span class="mu" style="font-size:12px">' + esc(sub) + '</span></span></label>';
+    }).join('') +
+    '</div></div>' +
+    '<div class="row"><button type="button" class="btn2" data-a="sheetClose">Annuler</button><button type="button" class="btn" id="mpOk">Créer le plateau</button></div>';
+  openSheet(h);
+  $('#mpOk').onclick = () => {
+    const ids = $$('#sheet .mp-chk:checked').map(i => i.value);
+    if (ids.length < 2) return toast('Coche au moins 2 matchs amicaux.');
+    const titre = ($('#mpTitre').value || '').trim() || 'Plateau';
+    const date = $('#mpDate').value || refEv.date || todayIso();
+    const lieu = $('#mpLieu').value || refEv.lieu || 'dom';
+    const pickedEvs = ids.map(id => DB.Rencontres[id]).filter(Boolean);
+    /* Ordre chronologique des matchs dans le plateau */
+    const pickedMatches = [];
+    pickedEvs.forEach(ev => matchesOf(ev.id).forEach(m => pickedMatches.push({ ev, m })));
+    pickedMatches.sort((a, b) =>
+      String(a.ev.date || '').localeCompare(String(b.ev.date || '')) ||
+      String(a.ev.heure || '').localeCompare(String(b.ev.heure || '')) ||
+      String(a.m.creeLe || '').localeCompare(String(b.m.creeLe || ''))
+    );
+    const firstEv = pickedMatches[0].ev;
+    const allDone = pickedMatches.every(x => isDone(x.m));
+    const newId = uid('R');
+    const newEv = {
+      id: newId, saison: sid, type: 'plateau', titre, orga: null,
+      date, heure: firstEv.heure || '', lieu,
+      format: firstEv.format || '5',
+      duree: firstEv.duree || '', mitemps: firstEv.mitemps || '', tab: false,
+      statut: allDone ? 'termine' : 'en_cours',
+      creeLe: nowIso()
+    };
+    const ops = [put('Rencontres', newEv)];
+    pickedMatches.forEach((x, idx) => ops.push(put('Matchs', { id: x.m.id, rencontre: newId, ordre: idx + 1 })));
+    pickedEvs.forEach(ev => ops.push(del('Rencontres', ev.id)));
+    commit(ops);
+    $('#sheet').hidden = true; $('#sheet').innerHTML = '';
+    go('event', { eid: newId });
+    toast('📦 ' + pickedMatches.length + ' matchs regroupés dans « ' + titre + ' » !');
+  };
+};
 
 /* ---------- nouvelle rencontre ---------- */
 SCREENS.new = p => {

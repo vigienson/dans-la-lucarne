@@ -820,6 +820,9 @@ function pushSettingsCard(adm) {
       h += '<div class="row" style="gap:8px;margin-top:4px">' +
         '<button type="button" class="btn2" style="flex:1" data-a="pushTest">🔔 Envoyer un test</button>' +
         '<button type="button" class="btn2 danger" style="flex:none;width:auto;padding:0 14px" data-a="pushDisable">Couper</button></div>';
+      if (!isIOSDevice()) {
+        h += '<button type="button" class="btn2" style="min-height:38px;font-size:13px" data-a="pushXiaomi">📱 Les alertes n\'arrivent pas en veille ? (Xiaomi / Android)</button>';
+      }
     } else {
       h += '<p class="mu">' + (perm === 'denied'
         ? 'Les notifications sont bloquées par ton téléphone. Autorise-les dans <b>Paramètres › Applications › Chrome / Dans la Lucarne › Notifications</b>, puis réessaie.'
@@ -834,6 +837,11 @@ function pushSettingsCard(adm) {
       h += '<div class="push-adm-row"><span>Téléphones abonnés</span><b>' + ps.total + '</b></div>' +
         (det ? '<p class="mu" style="margin:-4px 0 2px">' + esc(det) + '</p>' : '') +
         '<p class="mu" style="margin:0">Serveur Firebase : <b style="color:' + (ps.ready ? 'var(--win)' : '#FFC46B') + '">' + (ps.ready ? 'Prêt' : 'Clé serveur à installer dans Apps Script') + '</b></p>';
+      if (ps.last && ps.last.at) {
+        const hh = new Date(ps.last.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+        const okC = ps.last.sent >= ps.last.total && !ps.last.err;
+        h += '<p class="mu" style="margin:2px 0 0">Dernier envoi auto (' + esc(hh) + ') : <b style="color:' + (okC ? 'var(--win)' : '#FFC46B') + '">' + ps.last.sent + '/' + ps.last.total + '</b> · ' + esc(ps.last.title || ps.last.kind || '') + (ps.last.err ? '<br><span style="color:#FF8F86">Erreur : ' + esc(ps.last.err) + '</span>' : '') + '</p>';
+      }
     }
     h += '<div class="rg-row" style="border-top:' + (ps ? '1px solid var(--line2);padding-top:8px' : '0') + '"><div><b>🔕 Mode silencieux global</b><small>Coupe temporairement tous les envois (pratique pour un test ou un rattrapage)</small></div>' +
       '<label class="tgl"><input type="checkbox" id="rgPushMute"' + (muted ? ' checked' : '') + '><i></i></label></div>';
@@ -856,6 +864,15 @@ ACT.pushEnable = () => enablePush();
 ACT.pushDisable = () => disablePush();
 ACT.pushTest = () => testPush();
 ACT.pushDismiss = () => { LS.set('pushDismiss', Date.now()); render(); };
+ACT.pushXiaomi = () => {
+  openSheet('<h2>📱 Astuce Xiaomi / Android</h2>' +
+    '<div class="bg-rule"><b>Pourquoi le test marche mais pas en veille ?</b><span>Certains téléphones (surtout <b>Xiaomi MIUI / HyperOS</b>, Huawei, Oppo) coupent les notifications des applis fermées pour économiser la batterie.</span></div>' +
+    '<div class="tbl">' +
+    '<div class="tr"><span class="cd" style="width:28px;font-size:20px;color:var(--c2)">1</span><span style="flex:1">Va dans <b>Paramètres du téléphone › Applications › Chrome</b> (ou <i>Dans la Lucarne</i>).</span></div>' +
+    '<div class="tr"><span class="cd" style="width:28px;font-size:20px;color:var(--c2)">2</span><span style="flex:1">Dans <b>Économiseur de batterie</b>, choisis <b>Aucune restriction</b>.</span></div>' +
+    '<div class="tr"><span class="cd" style="width:28px;font-size:20px;color:var(--c2)">3</span><span style="flex:1">Active <b>Démarrage automatique</b> (et vérifie que <b>Notifications</b> est autorisé sur écran verrouillé).</span></div>' +
+    '</div><button type="button" class="btn" data-a="sheetClose">Compris</button>');
+};
 ACT.pushGuide = () => {
   openSheet('<h2>🍏 Activer sur iPhone</h2>' +
     '<div class="bg-rule"><b>Pourquoi cette étape ?</b><span>Sur iPhone, Apple autorise les notifications uniquement pour les applications ajoutées à l\'écran d\'accueil.</span></div>' +
@@ -1061,7 +1078,20 @@ SCREENS.parents = () => {
     const role = x.admin === 'oui' ? 'oui' : x.admin === 'coach' ? 'coach' : 'non';
     const badge = role === 'oui' ? ' <span class="badge" style="background:var(--c2);color:var(--on2)">Admin</span>' : role === 'coach' ? ' <span class="badge" style="background:var(--win);color:#08311A">Coach</span>' : '';
     const sub = role === 'coach' ? 'Accès Coach · matchs & effectif' : (kids ? 'Parent de <b style="color:var(--c2)">' + esc(kids) + '</b>' : 'Enfant pas encore choisi');
-    h += '<div class="card par' + (off ? ' off' : '') + '"><div class="lbl-row"><div><b style="font-size:17px">' + esc(x.nom) + '</b>' + badge + '<p class="mu">' + sub + '</p></div><span class="mu" style="font-weight:700;white-space:nowrap">' + (off ? 'Accès coupé' : x.lien ? (x.appareils || 0) + ' / 2 tél.' : 'Pas de lien') + '</span></div>' +
+    const nDev = num(x.appareils), nPush = x.pushCount != null ? num(x.pushCount) : null;
+    const stTxt = off
+      ? '<span class="push-pill warn">Accès coupé</span>'
+      : !x.lien
+        ? '<span class="push-pill off">Pas de lien</span>'
+        : nDev > 0
+          ? '<span class="push-pill on">✅ ' + nDev + '/2 tél.</span>'
+          : '<span class="push-pill off">⏳ Pas ouvert</span>';
+    const pushPill = (!off && nDev > 0 && nPush != null)
+      ? (nPush > 0
+        ? ' · <span style="color:var(--win);font-weight:700">🔔 ' + (nPush > 1 ? nPush + ' alertes actives' : 'Alertes actives') + '</span>'
+        : ' · <span class="mu">🔕 Alertes off</span>')
+      : '';
+    h += '<div class="card par' + (off ? ' off' : '') + '"><div class="lbl-row" style="align-items:flex-start;gap:8px"><div style="min-width:0"><b style="font-size:17px">' + esc(x.nom) + '</b>' + badge + '<p class="mu">' + sub + pushPill + '</p></div><div style="flex:none">' + stTxt + '</div></div>' +
       (off ? '<button type="button" class="btn2" data-a="pAcc" data-id="' + x.id + '" data-k="retablir">Rétablir (nouveau lien)</button>' :
         '<div class="row"><button type="button" class="btn wa" data-a="pSend" data-id="' + x.id + '">' + (x.lien ? 'Renvoyer son lien' : 'Envoyer son lien') + '</button><button type="button" class="btn2 danger" data-a="pAcc" data-id="' + x.id + '" data-k="couper" style="flex:none;width:auto">Couper</button></div>') +
       '<div class="row" style="flex-wrap:wrap">' +
