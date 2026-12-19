@@ -1674,11 +1674,16 @@ function openLiveDeepLink() {
     flush();
     if (typeof syncPush === 'function' && pushOn()) setTimeout(syncPush, 2500);
   }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && API_URL && CODE) flush(); });
+  let swReg = null;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (API_URL && CODE) flush();
+    if (swReg) { try { swReg.update(); } catch (e) {} }
+  });
   window.addEventListener('online', () => flushSoon(500));
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     const had = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.register('sw.js').then(r => { try { r.update(); } catch (e) {} }).catch(() => {});
+    navigator.serviceWorker.register('sw.js').then(r => { swReg = r; try { r.update(); } catch (e) {} }).catch(() => {});
     /* V5.0 : message du Service Worker lors d'une notification push reçue ou cliquée */
     navigator.serviceWorker.addEventListener('message', ev => {
       const msg = ev && ev.data; if (!msg) return;

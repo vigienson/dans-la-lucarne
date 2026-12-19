@@ -1,6 +1,6 @@
 /* Dans la Lucarne : données, synchronisation avec le Google Sheet, outils communs */
 'use strict';
-const VERSION_APP = '5.1';
+const VERSION_APP = '5.1.2';
 const API_URL = ((window.PFT_CONFIG || {}).apiUrl || '').trim();
 const TABLES = ['Reglages', 'Saisons', 'Joueurs', 'Rencontres', 'Matchs', 'Buts', 'Images', 'Parents', 'Propositions'];
 
@@ -455,6 +455,22 @@ function renderSeasonDeco(active) {
   if (!active) { if (box) box.remove(); return; }
   if (!box) { box = document.createElement('div'); box.id = 'seasonDeco'; box.setAttribute('aria-hidden', 'true'); document.body.prepend(box); }
   box.innerHTML = seasonDecoHtml(active.k);
+  if (active.k === 'noel') {
+    /* V5.1.2 : flocons CSS fluides sans <canvas> (0 artefact GPU sur Android) */
+    const layer = document.createElement('div'); layer.className = 'sz-snow';
+    let s = '';
+    for (let i = 0; i < 28; i++) {
+      const x = ((i * 37.3 + 11) % 98).toFixed(1);
+      const sz = (2 + (i % 4) * 1.1).toFixed(1);
+      const dur = (8 + (i % 7) * 1.8).toFixed(1);
+      const del = (-((i * 1.37) % 14)).toFixed(2);
+      const op = (.22 + (i % 5) * .09).toFixed(2);
+      s += '<i style="left:' + x + '%;width:' + sz + 'px;height:' + sz + 'px;opacity:' + op + ';animation-duration:' + dur + 's;animation-delay:' + del + 's"></i>';
+    }
+    layer.innerHTML = s;
+    box.appendChild(layer);
+    return;
+  }
   const cv = document.createElement('canvas'); box.appendChild(cv);
   seasonParticles(cv, active.k);
 }

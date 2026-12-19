@@ -363,7 +363,7 @@ SCREENS.list = p => {
   h += summaryBoard(o);
   const amCount = canManage() ? eventsOf(sid).filter(e => e.type === 'amical' && matchesOf(e.id).length > 0).length : 0;
   if (amCount >= 2 && (f === 'all' || f === 'amical')) {
-    h += '<button type="button" class="btn2" style="min-height:42px;font-size:14px" data-a="mergeAmicaux" data-sid="' + esc(sid) + '">📦 Regrouper des matchs amicaux en plateau</button>';
+    h += '<button type="button" class="btn2" style="min-height:44px;font-size:14.5px;font-weight:700;border-color:rgba(var(--c2-rgb),.55);color:var(--c2)" data-a="mergeAmicaux" data-sid="' + esc(sid) + '">📦 Regrouper des matchs amicaux en plateau</button>';
   }
   if (!evs.length) h += '<div class="empty">Aucune rencontre' + (f !== 'all' ? ' de ce type' : '') + ' sur cette saison.</div>';
   let month = '';

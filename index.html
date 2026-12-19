@@ -352,6 +352,11 @@ input[type=color]{width:52px;height:44px;border:1px solid var(--line);border-rad
 #seasonDeco{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
 #seasonDeco canvas{position:absolute;inset:0;width:100%;height:100%}
 #seasonDeco .sd{position:absolute}
+/* V5.1.2 : neige de Noël en CSS pur (évite le bug GPU de canvas sur Android / Pixel 7) */
+.sz-snow{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.sz-snow i{position:absolute;top:-14px;border-radius:50%;background:rgba(255,255,255,.78);will-change:transform;animation:szFall linear infinite}
+@keyframes szFall{0%{transform:translate3d(0,-10px,0)}50%{transform:translate3d(12px,52vh,0)}100%{transform:translate3d(-8px,104vh,0)}}
+@media (prefers-reduced-motion:reduce){.sz-snow i{animation:none;top:25%}}
 @keyframes sdTw{from{opacity:.45}to{opacity:1}}
 :root[data-season="halloween"]:not([data-theme="light"]) body{background-color:#12071f;background-image:radial-gradient(60% 40% at 85% 6%,rgba(255,138,31,.26),transparent 70%),linear-gradient(115deg,transparent 0 38%,rgba(181,108,255,.08) 38% 55%,transparent 55%),linear-gradient(180deg,#1a0b2e 0%,#2a0f3a 55%,#12071f 100%)}
 :root[data-season="halloween"]{--gold:#ff8a1f;--line:rgba(255,138,31,.26)}
