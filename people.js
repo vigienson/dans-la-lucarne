@@ -1440,8 +1440,13 @@ ACT.esGo = async () => {
 
 /* ---------- comptes rendus (image + texte à partager) : v1.2 ---------- */
 const APP_ICON = new Image(); APP_ICON.onload = () => paintRecaps(); APP_ICON.src = 'icons/icon-192.png';
-/* polices du compte rendu chargées avant de le dessiner */
-if (document.fonts) Promise.all(['900 40px "Barlow Condensed"', '700 40px "Barlow Condensed"', '800 40px "Barlow Semi Condensed"', '700 40px "Barlow Semi Condensed"', '600 40px "Barlow Semi Condensed"', '600 40px Barlow'].map(f => document.fonts.load(f).catch(() => {})))
+/* polices du compte rendu chargées avant de le dessiner (inclut les vrais italiques Barlow Condensed 800/900) */
+if (document.fonts) Promise.all([
+  'italic 900 40px "Barlow Condensed"', 'italic 800 40px "Barlow Condensed"',
+  '900 40px "Barlow Condensed"', '800 40px "Barlow Condensed"', '700 40px "Barlow Condensed"', '600 40px "Barlow Condensed"',
+  '800 40px "Barlow Semi Condensed"', '700 40px "Barlow Semi Condensed"', '600 40px "Barlow Semi Condensed"',
+  '700 40px Barlow', '600 40px Barlow', '500 40px Barlow', '400 40px Barlow'
+].map(f => document.fonts.load(f).catch(() => {})))
   .then(() => { RECAP_CACHE.clear(); $$('canvas.recap-cv').forEach(c => c._big = null); paintRecaps(); });
 const PH_SHORT = { 'Quart de finale': 'Quart', 'Demi-finale': 'Demi', 'Match de classement': 'Classement', '32e de finale': '32e', '16e de finale': '16e', '8e de finale': '8e' };
 const phShort = ph => { const b = phaseBase(ph), g = String(ph || '').split(' · ')[1]; if (b === 'Match de classement' && num(g)) return 'Place ' + num(g); return (PH_SHORT[b] || b) + (g ? ' ' + g : ''); };
@@ -1492,27 +1497,63 @@ function recapData(e, mid) {
     try { PFT_CARDS.drawCard(card, cd, 1.4); } catch (er) {}
     R.me = { name: p.nom, b, pd, top: !!ribbon, ribbon, line, card, _k: cd._k, honneur: line.indexOf('honneur') > 0 };
   }
-  /* v1.4 : cartes de toute l'équipe (plateau / tournoi) et meilleur contributeur (match seul) */
+  /* V5.4 : calcul des postes cumulés les plus joués pour le terrain vert des bilans */
   const line = {}; const L = k => line[k] = line[k] || { b: 0, pd: 0 };
   ms.forEach(m => goalsOf(m.id).forEach(g => { if (g.camp !== 'nous') return; if (g.buteur && g.special !== 'inconnu') L(g.buteur).b++; if (g.passeur) L(g.passeur).pd++; }));
   const smallCard = k => {
     const cd = cardData(k, false); let cv = SMALL_CARDS.get(cd._k);
-    if (!cv) { cv = document.createElement('canvas'); try { PFT_CARDS.drawCard(cv, cd, .6); } catch (er) {} SMALL_CARDS.set(cd._k, cv); if (SMALL_CARDS.size > 60) SMALL_CARDS.delete(SMALL_CARDS.keys().next().value); }
+    if (!cv) { cv = document.createElement('canvas'); try { PFT_CARDS.drawCard(cv, cd, .85); } catch (er) {} SMALL_CARDS.set(cd._k, cv); if (SMALL_CARDS.size > 60) SMALL_CARDS.delete(SMALL_CARDS.keys().next().value); }
     return { cv, k: cd._k };
   };
+  const PO = { GB: 0, DEF: 1, MIL: 2, ATT: 3 };
+  const officialButeur = e.type === 'tournoi' && !mid && String(e.distinctions || '').includes('buteur');
+  let ids = Object.values(DB.Joueurs).filter(j => ms.some(m => inMatch(m, j.id)) || line[j.id]).map(j => j.id);
+  if (!ids.length && Array.isArray(S.effectif)) ids = S.effectif.filter(k => player(k)).slice(0, num(ms[0].format || e.format) || 5);
   if (kind !== 'amical') {
-    const PO = { GB: 0, DEF: 1, MIL: 2, ATT: 3 };
-    const ids = Object.values(DB.Joueurs).filter(j => ms.some(m => inMatch(m, j.id)) || line[j.id]).map(j => j.id);
-    const official = e.type === 'tournoi' && String(e.distinctions || '').includes('buteur');
-    R.team = ids.sort((a, b) => (PO[player(a).poste] ?? 9) - (PO[player(b).poste] ?? 9) || num(player(a).numero) - num(player(b).numero)).map(k => {
+    R.team = ids.slice().sort((a, b) => (PO[player(a).poste] ?? 9) - (PO[player(b).poste] ?? 9) || num(player(a).numero) - num(player(b).numero)).map(k => {
       const c = smallCard(k), x = line[k] || { b: 0, pd: 0 };
-      return { name: pname(k), b: x.b, pd: x.pd, card: c.cv, _k: c.k, star: official && k === pid };
+      return { name: pname(k), b: x.b, pd: x.pd, card: c.cv, _k: c.k, star: officialButeur && k === pid };
     });
   } else {
-    /* le plus de buts + passes D ; à égalité, le plus de buts */
     const best = Object.keys(line).filter(k => player(k)).sort((a, b) => (line[b].b + line[b].pd) - (line[a].b + line[a].pd) || line[b].b - line[a].b)[0];
     if (best) { const c = smallCard(best); R.best = { name: pname(best), b: line[best].b, pd: line[best].pd, card: c.cv, _k: c.k, me: best === pid }; }
   }
+  /* Compo sur le terrain : postes où chaque joueur a passé le plus de minutes cumulées */
+  R.pitchPlayers = computePitchPlayers(ms, e, ids, line, smallCard, officialButeur ? pid : '');
+  R.hasRotations = ms.some(m => Array.isArray(m.compo && m.compo.hist) && m.compo.hist.length > 1) || (R.pitchPlayers.length > (num(ms[0].format || e.format) || 5));
+
+  /* V5.4 : La Rédac (petit mot positif pour chaque joueur) */
+  if (typeof buildHighlightsAndRedac === 'function') {
+    const redacRaw = buildHighlightsAndRedac(e, mid ? ms[0] : (ms.length === 1 && kind === 'amical' ? ms[0] : null)) || [];
+    R.redac = redacRaw.slice(0, 8).map(it => ({ id: it.id, name: it.name, ic: it.ic, tag: it.tag, text: it.text }));
+  } else R.redac = [];
+
+  /* V5.4 : détails match seul (buteurs groupés + passeurs + Momentum) */
+  if (ms.length === 1) {
+    const m0 = ms[0], gsAll = goalsOf(m0.id), gsNous = gsAll.filter(g => g.camp === 'nous');
+    const scMap = new Map(), psMap = new Map();
+    gsNous.forEach(g => {
+      const who = goalWho(g), key = g.buteur || who;
+      if (!scMap.has(key)) scMap.set(key, { name: who.split(' ')[0], full: who, count: 0, mins: [], csc: g.special === 'csc' });
+      const o = scMap.get(key); o.count++; if (num(g.minute) > 0) o.mins.push(num(g.minute) + '\'');
+      if (g.passeur && player(g.passeur)) {
+        const pn = pname(g.passeur).split(' ')[0];
+        if (!psMap.has(g.passeur)) psMap.set(g.passeur, { name: pn, count: 0 });
+        psMap.get(g.passeur).count++;
+      }
+    });
+    R.matchScorers = Array.from(scMap.values()).sort((a, b) => b.count - a.count);
+    R.matchAssisters = Array.from(psMap.values()).sort((a, b) => b.count - a.count);
+    const cfg = mtCfg(m0), lastMin = gsAll.reduce((a, g) => Math.max(a, num(g.minute)), 0);
+    const len = Math.max(cfg.min ? cfg.min * cfg.n : Math.max(20, lastMin + 2), lastMin, 10);
+    R.momentum = {
+      vals: typeof momentumValues === 'function' ? momentumValues(gsAll, len) : [],
+      len,
+      ht: cfg.n === 2 ? (cfg.min || Math.round(len / 2)) : 0,
+      goals: gsAll.map(g => ({ camp: g.camp, min: num(g.minute) }))
+    };
+  }
+
   /* résultat et textes */
   if (kind === 'amical') {
     R.outcome = R.matches[0].res;
@@ -1528,9 +1569,149 @@ function recapData(e, mid) {
     if (tr && (tr.multi || tr.i > 0)) { R.tree = tr.nom; R.treeCol = tr.col; }
     if (r.place && e.statut === 'termine') R.place = rankTxt(r.place) + (r.total ? ' sur ' + r.total + ' équipes' : '');
   } else { R.outcome = 'mixed'; R.headline = 'BILAN DU PLATEAU'; }
+
+  /* V5.4 : 4 médaillons clés façon Salle des Badges en bas de l'image */
+  const nScorers = Object.values(line).filter(x => x.b > 0).length;
+  const totPd = Object.values(line).reduce((a, x) => a + (x.pd || 0), 0);
+  const csCount = ms.filter(m => score(m).c === 0).length;
+  if (kind !== 'amical') {
+    const b1 = R.outcome === 'champion'
+      ? { tier: 'leg', em: '🏆', title: 'Vainqueurs', sub: R.tree || R.place || (st.v + ' victoire' + (st.v > 1 ? 's' : '') + ' / ' + st.mj) }
+      : (e.type === 'tournoi' && R.headline === 'FINALISTE')
+        ? { tier: 'leg', em: '🥈', title: 'Finalistes', sub: R.place || (st.v + 'V · ' + st.n + 'N · ' + st.d + 'D') }
+        : (st.d === 0 && st.v > 0)
+          ? { tier: 'leg', em: '🏆', title: 'Invaincus', sub: st.v + ' victoire' + (st.v > 1 ? 's' : '') + ' / ' + st.mj }
+          : (st.bc === 0 && st.mj > 0)
+            ? { tier: 'leg', em: '🧱', title: 'Cage inviolée', sub: '0 but encaissé' }
+            : (e.type === 'tournoi' && R.place)
+              ? { tier: 'leg', em: '🏅', title: R.headline, sub: R.place }
+              : { tier: 'leg', em: '💪', title: st.mj + ' match' + (st.mj > 1 ? 's' : ''), sub: st.v + 'V · ' + st.n + 'N · ' + st.d + 'D' };
+    const avgBp = st.mj ? (st.bp / st.mj).toFixed(1).replace('.0', '').replace('.', ',') : '0';
+    const b2 = { tier: 'gold', em: '🔥', title: st.bp + ' but' + (st.bp > 1 ? 's' : ''), sub: avgBp + ' but' + (st.bp / (st.mj || 1) >= 2 ? 's' : '') + ' / match' };
+    const b3 = { tier: 'green', em: '🤝', title: 'Collectif', sub: nScorers >= 2 ? (nScorers + ' buteurs différents') : (R.pitchPlayers.length + ' joueurs engagés') };
+    const b4 = totPd > 0
+      ? { tier: 'blue', em: '🎯', title: totPd > 1 ? 'Caviars' : 'Caviar', sub: totPd + ' passe' + (totPd > 1 ? 's' : '') + ' décisive' + (totPd > 1 ? 's' : '') }
+      : csCount > 0
+        ? { tier: 'blue', em: '🧤', title: 'Solides', sub: csCount + ' clean sheet' + (csCount > 1 ? 's' : '') }
+        : { tier: 'blue', em: '🛡️', title: 'Défense', sub: st.bc + ' but' + (st.bc > 1 ? 's' : '') + ' encaissé' + (st.bc > 1 ? 's' : '') };
+    R.badges = [b1, b2, b3, b4];
+  } else {
+    const m0 = R.matches[0], scStr = m0.p + ' – ' + m0.c;
+    const gsNous = goalsOf(ms[0].id).filter(g => g.camp === 'nous').map(g => num(g.minute)).filter(x => x > 0).sort((a, b) => a - b);
+    const firstMin = gsNous.length ? gsNous[0] : null;
+    const b1 = R.outcome === 'V'
+      ? { tier: 'leg', em: '🏆', title: 'Victoire', sub: scStr }
+      : R.outcome === 'N'
+        ? { tier: 'leg', em: '🤝', title: 'Match nul', sub: scStr }
+        : { tier: 'leg', em: '💪', title: 'Tête haute', sub: scStr };
+    const b2 = nScorers >= 2
+      ? { tier: 'gold', em: '🔥', title: nScorers + ' buteurs', sub: 'Jeu collectif' }
+      : st.bp > 0
+        ? { tier: 'gold', em: '⚽', title: st.bp + ' but' + (st.bp > 1 ? 's' : ''), sub: 'Devant la cage' }
+        : { tier: 'gold', em: '⚡', title: 'Combativité', sub: R.pitchPlayers.length + ' joueurs' };
+    const b3 = totPd > 0
+      ? { tier: 'green', em: '🎯', title: totPd + (totPd > 1 ? ' caviars' : ' caviar'), sub: (st.bp ? Math.round(totPd / st.bp * 100) + ' % sur passe D' : 'Esprit d\'équipe') }
+      : st.bc === 0
+        ? { tier: 'green', em: '🧤', title: 'Clean sheet', sub: '0 but encaissé' }
+        : { tier: 'green', em: '🤝', title: 'Collectif', sub: '100 % équipe' };
+    const b4 = firstMin != null
+      ? { tier: 'blue', em: firstMin <= 5 ? '💨' : '⏱️', title: firstMin <= 5 ? 'Éclair' : '1er but', sub: '1er but à la ' + firstMin + '\'' }
+      : st.bc === 0
+        ? { tier: 'blue', em: '🧱', title: 'Le Mur', sub: 'Cage inviolée' }
+        : { tier: 'blue', em: '🚀', title: 'Prochain match', sub: 'On remet ça !' };
+    R.badges = [b1, b2, b3, b4];
+  }
   return R;
 }
-function recapKey(R) { return JSON.stringify(Object.assign({}, R, { club: Object.assign({}, R.club, { logoImg: !!R.club.logoImg }), appIcon: !!R.appIcon, me: R.me ? Object.assign({}, R.me, { card: R.me._k }) : null, best: R.best ? Object.assign({}, R.best, { card: R.best._k }) : null, team: (R.team || []).map(t => Object.assign({}, t, { card: t._k })) })); }
+function computePitchPlayers(ms, e, ids, line, smallCard, starPid) {
+  if (!ids || !ids.length) return [];
+  const fmt = String((ms[0] && ms[0].format) || e.format || '5');
+  const mins = {}, sideSum = {}, sideCnt = {}, totalMin = {};
+  ids.forEach(k => { mins[k] = { GB: 0, DEF: 0, MIL: 0, ATT: 0 }; sideSum[k] = { GB: 0, DEF: 0, MIL: 0, ATT: 0 }; sideCnt[k] = { GB: 0, DEF: 0, MIL: 0, ATT: 0 }; totalMin[k] = 0; });
+  ms.forEach(m => {
+    const f = String(m.format || e.format || '5'), slots = FORM_SLOTS[f] || FORM_SLOTS['5'];
+    const hist = compoHistOf(m), dur = matchDurationMin(m);
+    for (let i = 0; i < hist.length; i++) {
+      const t0 = num(hist[i].min);
+      const t1 = i + 1 < hist.length ? Math.max(t0, num(hist[i + 1].min)) : Math.max(t0, dur);
+      const dt = Math.max(1, t1 - t0), pl = hist[i].places || {};
+      Object.keys(pl).forEach(sIdx => {
+        const k = pl[sIdx]; if (!k || !mins[k]) return;
+        const idx = +sIdx, role = slots[idx] || (player(k) && player(k).poste) || 'MIL';
+        if (mins[k][role] == null) return;
+        mins[k][role] += dt; sideSum[k][role] += idx; sideCnt[k][role]++; totalMin[k] += dt;
+      });
+    }
+  });
+  const roles = ['GB', 'DEF', 'MIL', 'ATT'];
+  const assigned = {};
+  ids.forEach(k => {
+    const m = mins[k], defRole = (player(k) && player(k).poste) || 'MIL';
+    let best = defRole, bestM = -1;
+    roles.forEach(r => { if (m[r] > bestM || (m[r] === bestM && r === defRole)) { best = r; bestM = m[r]; } });
+    assigned[k] = bestM > 0 ? best : defRole;
+  });
+  /* Au plus 1 gardien principal : si plusieurs GB, le plus utilisé garde les cages, les autres glissent sur leur 2e poste */
+  const gbs = ids.filter(k => assigned[k] === 'GB');
+  if (gbs.length > 1) {
+    gbs.sort((a, b) => mins[b].GB - mins[a].GB || ((player(b).poste === 'GB') - (player(a).poste === 'GB')));
+    gbs.slice(1).forEach(k => {
+      const alt = ['DEF', 'MIL', 'ATT'].sort((a, b) => mins[k][b] - mins[k][a])[0];
+      assigned[k] = mins[k][alt] > 0 ? alt : 'DEF';
+    });
+  }
+  const sortRole = (arr, r) => arr.slice().sort((a, b) => {
+    const sa = sideCnt[a][r] ? sideSum[a][r] / sideCnt[a][r] : 99;
+    const sb = sideCnt[b][r] ? sideSum[b][r] / sideCnt[b][r] : 99;
+    return (sa - sb) || (totalMin[b] - totalMin[a]) || (num(player(a).numero) - num(player(b).numero));
+  });
+  const att = sortRole(ids.filter(k => assigned[k] === 'ATT'), 'ATT');
+  const mil = sortRole(ids.filter(k => assigned[k] === 'MIL'), 'MIL');
+  const def = sortRole(ids.filter(k => assigned[k] === 'DEF'), 'DEF');
+  const gb = sortRole(ids.filter(k => assigned[k] === 'GB'), 'GB');
+
+  const lblFor = (role, idx, len) => {
+    if (role === 'GB') return '🧤 GB';
+    if (role === 'ATT') return (fmt === '5' && ids.length > 5 && len >= 2 && idx > 0) ? 'ATT / ROT' : 'ATT';
+    if (role === 'MIL') return len === 2 ? (idx === 0 ? 'MIL G' : 'MIL D') : len === 3 ? ['MIL G', 'MIL C', 'MIL D'][idx] : 'MIL';
+    if (role === 'DEF') return len === 2 ? (idx === 0 ? 'DEF G' : 'DEF D') : len === 3 ? ['DEF G', 'DEF C', 'DEF D'][idx] : 'DEF';
+    return role;
+  };
+  const tagItems = (arr, role) => arr.map((k, idx) => ({ id: k, role, label: lblFor(role, idx, arr.length) }));
+  const attT = tagItems(att, 'ATT'), milT = tagItems(mil, 'MIL'), defT = tagItems(def, 'DEF'), gbT = tagItems(gb, 'GB');
+
+  let rows;
+  if (ids.length <= 6 && attT.length <= 2 && (milT.length + defT.length) <= 3 && gbT.length <= 1) {
+    let midRow;
+    if (milT.length === 2 && defT.length === 1) midRow = [milT[0], defT[0], milT[1]];
+    else midRow = milT.concat(defT);
+    rows = [attT, midRow, gbT].filter(r => r.length);
+  } else {
+    rows = [attT, milT, defT, gbT].filter(r => r.length);
+  }
+  const ysByCount = { 1: [52], 2: [28, 75], 3: [19, 51, 83], 4: [14.5, 38.5, 62.5, 86] };
+  const ys = ysByCount[rows.length] || [14.5, 38.5, 62.5, 86];
+  const xsFor = n => n === 1 ? [50] : n === 2 ? [31, 69] : n === 3 ? [20, 50, 80] : n === 4 ? [15.5, 38.5, 61.5, 84.5] : Array.from({ length: n }, (_, i) => 12 + i * (76 / (n - 1)));
+  const out = [];
+  rows.forEach((row, ri) => {
+    const xs = xsFor(row.length);
+    row.forEach((it, ci) => {
+      const c = smallCard(it.id), st = line[it.id] || { b: 0, pd: 0 };
+      out.push({ id: it.id, name: pname(it.id), poste: it.role, label: it.label, x: xs[ci], y: ys[ri], b: st.b, pd: st.pd, card: c.cv, _k: c.k, star: !!(starPid && it.id === starPid) });
+    });
+  });
+  return out;
+}
+function recapKey(R) {
+  return JSON.stringify(Object.assign({}, R, {
+    club: Object.assign({}, R.club, { logoImg: !!R.club.logoImg }),
+    appIcon: !!R.appIcon,
+    me: R.me ? Object.assign({}, R.me, { card: R.me._k }) : null,
+    best: R.best ? Object.assign({}, R.best, { card: R.best._k }) : null,
+    team: (R.team || []).map(t => Object.assign({}, t, { card: t._k })),
+    pitchPlayers: (R.pitchPlayers || []).map(p => Object.assign({}, p, { card: p._k }))
+  }));
+}
 const RECAP_CACHE = new Map();
 function recapCanvas(R) {
   const k = recapKey(R); let c = RECAP_CACHE.get(k);

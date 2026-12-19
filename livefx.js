@@ -883,8 +883,8 @@ function buildHighlightsAndRedac_(e, singleMatch) {
         k: 'caviar', ic: '👟', anim: 'pulse', tag: o.pd > 1 ? 'Roi des caviars !' : 'Passeur en or !',
         lines: [
           'Généreux comme tout ! ' + nm + ' offre ' + plural(o.pd, 'passe décisive', 'passes décisives') + ' sur un plateau à ses coéquipiers. L\'esprit collectif incarné !',
-          'Le jeu collectif avant tout : ' + nm + ' délivre ' + plural(o.pd, 'un superbe caviar', o.pd + ' superbes caviars') + ' et fluidifie tout le jeu de l\'équipe.',
-          'Toujours tourné vers les autres, ' + nm + ' s\'illustre avec ' + plural(o.pd, 'une passe décisive', o.pd + ' passes décisives') + ' pleine de lucidité !'
+          'Le jeu collectif avant tout : ' + nm + ' délivre ' + (o.pd > 1 ? o.pd + ' superbes caviars' : 'un superbe caviar') + ' et fluidifie tout le jeu de l\'équipe.',
+          'Toujours tourné vers les autres, ' + nm + ' s\'illustre avec ' + (o.pd > 1 ? o.pd + ' passes décisives' : 'une passe décisive') + ' pleine de lucidité !'
         ]
       };
     } else if (o.b >= 1) {
