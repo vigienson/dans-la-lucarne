@@ -1790,24 +1790,32 @@ function paintRecaps() {
 }
 function recapText(R) {
   const opp = R.matches[0] ? R.matches[0].opp : '', sc = R.matches[0] ? R.matches[0].p + '-' + R.matches[0].c : '';
-  const me = R.me;
-  /* V4 : icônes ⚽ / 👟 (×N dès 2) et tri par contribution totale G/A */
+  /* V4 / V5.5.1 : icônes ⚽ / 👟 (×N dès 2), tri par G/A, chaque info importante à la ligne pour WhatsApp */
   const bpTxt = (b, pd) => [b ? '⚽' + (b > 1 ? '×' + b : '') : '', pd ? '👟' + (pd > 1 ? '×' + pd : '') : ''].filter(Boolean).join(' ');
   const bestLine = R.best ? '\n⭐ Meilleur contributeur : ' + R.best.name + ' (' + bpTxt(R.best.b, R.best.pd) + ')' : '';
-  const teamLine = (R.team || []).filter(t => t.b || t.pd)
+  const teamArr = (R.team || []).filter(t => t.b || t.pd)
     .slice().sort((a, b) => (b.b + b.pd) - (a.b + a.pd) || b.b - a.b || a.name.localeCompare(b.name))
-    .map(t => t.name + ' ' + bpTxt(t.b, t.pd) + (t.star ? ' (🥇 meilleur buteur)' : '')).join(', ');
+    .map(t => t.name + ' ' + bpTxt(t.b, t.pd) + (t.star ? ' (🥇 meilleur buteur)' : ''));
+  const teamBlock = teamArr.length ? '\n🔥 ' + teamArr.join(',\n') : '';
+  const goalsTxt = '⚽ ' + R.stats.bp + ' marqué' + (R.stats.bp > 1 ? 's' : '') + ', ' + R.stats.bc + ' encaissé' + (R.stats.bc > 1 ? 's' : '');
+  const vndTxt = R.stats.v + ' victoire' + (R.stats.v > 1 ? 's' : '') + ', ' + R.stats.n + ' nul' + (R.stats.n > 1 ? 's' : '') + ', ' + R.stats.d + ' défaite' + (R.stats.d > 1 ? 's' : '');
   let t;
   if (R.kind === 'amical') {
-    const buts = (R.goals || []).map(g => g.who + ' ' + g.min + '\'' + (g.pass ? ' (👟 ' + g.pass + ')' : '')).join(', ');
-    if (R.outcome === 'V') t = '✅ VICTOIRE ' + sc + ' contre ' + opp + ' !' + (buts ? '\n⚽ ' + buts : '') + bestLine;
-    else if (R.outcome === 'N') t = '🤝 Match nul ' + sc + ' contre ' + opp + '. ' + R.quote + (buts ? '\n⚽ ' + buts : '') + bestLine;
-    else t = '💪 Défaite ' + sc + ' contre ' + opp + ', mais tête haute !' + (buts ? '\n⚽ ' + buts : '') + ' On remet ça !';
+    const butsArr = (R.goals || []).map(g => g.who + ' ' + g.min + '\'' + (g.pass ? ' (👟 ' + g.pass + ')' : ''));
+    const butsBlock = butsArr.length ? '\n⚽ ' + butsArr.join(',\n') : '';
+    if (R.outcome === 'V') t = '✅ VICTOIRE ' + sc + ' contre ' + opp + ' !' + butsBlock + bestLine;
+    else if (R.outcome === 'N') t = '🤝 Match nul ' + sc + ' contre ' + opp + '\n' + R.quote + butsBlock + bestLine;
+    else t = '💪 Défaite ' + sc + ' contre ' + opp + ', mais tête haute !' + butsBlock + '\nOn remet ça !';
   } else if (R.outcome === 'champion') {
-    t = '🏆 VAINQUEURS ' + (R.tree ? 'de la ' + R.tree + ' au ' : 'du ') + R.title + ' !' + (R.place ? ' (' + R.place + ')' : '') + ' ' + R.stats.mj + ' matchs, ' + R.stats.v + ' victoires · ⚽ ' + R.stats.bp + ' marqués, ' + R.stats.bc + ' encaissé' + (R.stats.bc > 1 ? 's' : '') + '.' + (teamLine ? '\n🔥 ' + teamLine : '') + '\nQuelle journée ! 🎉';
+    t = '🏆 VAINQUEURS ' + (R.tree ? 'de la ' + R.tree + ' au ' : 'du ') + R.title + ' !' +
+      (R.place ? '\n🏅 ' + R.place : '') +
+      '\n' + vndTxt +
+      '\n' + goalsTxt +
+      teamBlock +
+      '\nQuelle journée ! 🎉';
   } else {
     const head = (R.headline === 'FINALISTE' ? '🥈 Finalistes ' + (R.tree ? 'de la ' + R.tree + ' au ' : 'du ') + R.title + ' !' : R.kind === 'tournoi' ? '🏟️ ' + R.title + ' : ' + R.headline.toLowerCase() + (R.tree ? ' (' + R.tree + ')' : '') : '📋 ' + R.title) + (R.place ? '\n🏅 Classement final : ' + R.place : '');
-    t = head + '\n' + R.stats.v + ' victoire' + (R.stats.v > 1 ? 's' : '') + ', ' + R.stats.n + ' nul' + (R.stats.n > 1 ? 's' : '') + ', ' + R.stats.d + ' défaite' + (R.stats.d > 1 ? 's' : '') + ' · ⚽ ' + R.stats.bp + ' marqués, ' + R.stats.bc + ' encaissé' + (R.stats.bc > 1 ? 's' : '') + '.' + (teamLine ? '\n🔥 ' + teamLine : '');
+    t = head + '\n' + vndTxt + '\n' + goalsTxt + teamBlock;
   }
   const sig = [R.club.name, R.club.cat].filter(Boolean).join(' ');
   return t + (sig ? '\n— ' + sig : '');
