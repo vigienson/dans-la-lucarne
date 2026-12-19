@@ -1,7 +1,7 @@
-/* Dans la Lucarne (V5.2) : images de compte rendu Collector & Badges (1080 × 1350, ratio 4:5 idéal WhatsApp / Instagram).
+/* Dans la Lucarne (V5.3) : images de compte rendu Collector & Badges en 9:16 vertical (1080 × 1920, idéal smartphone / WhatsApp).
    Visuel adapté au résultat : titre en tournoi, victoire, nul, défaite, bilan de plateau, compo & fiche joueur. */
 (function () {
-  const W = 1080, H = 1350;
+  const W = 1080, H = 1920;
   const F9 = '"Barlow Condensed","Arial Narrow",sans-serif';
   const FS = '"Barlow Semi Condensed","Arial Narrow",sans-serif';
   const FB = '"Barlow",sans-serif';
@@ -70,24 +70,24 @@
 
     /* Halos lumineux de stade */
     if (mood === 'loss') {
-      glow(x, W * .5, 160, 520, '#8FA8CC', .14);
-      glow(x, W * .15, H * .78, 420, c1, .16);
+      glow(x, W * .5, 190, 560, '#8FA8CC', .13);
+      glow(x, W * .15, H * .78, 460, c1, .16);
     } else {
-      glow(x, W * .5, -20, 560, c2, .26);
-      glow(x, W * .08, H * .22, 460, '#38B6FF', .20);
-      glow(x, W * .92, H * .76, 480, c2, .16);
-      glow(x, W * .18, H * .88, 420, '#2ECC71', .13);
+      glow(x, W * .5, -20, 620, c2, .24);
+      glow(x, W * .08, H * .22, 500, '#38B6FF', .19);
+      glow(x, W * .92, H * .76, 520, c2, .16);
+      glow(x, W * .18, H * .88, 460, '#2ECC71', .13);
     }
 
     /* Rayons diagonaux subtils façon carte Collector */
     x.save();
     x.beginPath(); x.moveTo(W * .16, 0); x.lineTo(W * .30, 0); x.lineTo(W * .02, H); x.lineTo(-W * .12, H); x.closePath();
-    x.fillStyle = 'rgba(255,255,255,.038)'; x.fill();
+    x.fillStyle = 'rgba(255,255,255,.034)'; x.fill();
     x.beginPath(); x.moveTo(W * .58, 0); x.lineTo(W * .72, 0); x.lineTo(W * .42, H); x.lineTo(W * .28, H); x.closePath();
-    x.fillStyle = mood === 'loss' ? 'rgba(255,255,255,.022)' : hexA(c2, .048); x.fill();
+    x.fillStyle = mood === 'loss' ? 'rgba(255,255,255,.020)' : hexA(c2, .042); x.fill();
     /* Anneaux concentriques très discrets */
-    x.strokeStyle = 'rgba(255,255,255,.028)'; x.lineWidth = 2;
-    [260, 380, 500, 620].forEach(rad => { x.beginPath(); x.arc(W / 2, 130, rad, 0, Math.PI * 2); x.stroke(); });
+    x.strokeStyle = 'rgba(255,255,255,.025)'; x.lineWidth = 2;
+    [300, 440, 580, 720].forEach(rad => { x.beginPath(); x.arc(W / 2, 180, rad, 0, Math.PI * 2); x.stroke(); });
     x.restore();
 
     /* Vignette douce */
@@ -220,8 +220,7 @@
   /* ---------- header / footer Collector ---------- */
   function header(x, R, label) {
     const c2 = (R.club && R.club.c2) || '#F2C94C';
-    /* Médaillon circulaire doré autour du logo club */
-    const lx = 54, ly = 44, ls = 90;
+    const lx = 54, ly = 56, ls = 102;
     x.save();
     x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 20; x.shadowOffsetY = 8;
     const ring = x.createLinearGradient(lx, ly, lx + ls, ly + ls);
@@ -234,24 +233,23 @@
     x.restore();
 
     x.fillStyle = '#FFFFFF'; x.textAlign = 'left'; x.textBaseline = 'alphabetic';
-    fit(x, String(R.club.name || '').toUpperCase(), 540, 42, '900', F9, true);
-    x.fillText(String(R.club.name || '').toUpperCase(), 162, 86);
-    x.fillStyle = '#C4D4EE'; x.font = '600 24px ' + FB;
-    x.fillText([R.club.cat, R.date].filter(Boolean).join(' · '), 162, 120);
+    fit(x, String(R.club.name || '').toUpperCase(), 540, 48, '900', F9, true);
+    x.fillText(String(R.club.name || '').toUpperCase(), 176, 102);
+    x.fillStyle = '#C4D4EE'; x.font = '600 28px ' + FB;
+    x.fillText([R.club.cat, R.date].filter(Boolean).join(' · '), 176, 140);
 
-    /* Pastille type Collector */
-    pill(x, label, W - 54, 62, hexA(c2, .16), '#FFE58F', 23, 'right', hexA(c2, .62));
+    pill(x, label, W - 54, 78, hexA(c2, .16), '#FFE58F', 26, 'right', hexA(c2, .62));
   }
   function footer(x, R) {
     x.save();
     x.strokeStyle = 'rgba(255,255,255,.12)'; x.lineWidth = 1.5;
-    x.beginPath(); x.moveTo(70, H - 56); x.lineTo(W / 2 - 190, H - 56); x.stroke();
-    x.beginPath(); x.moveTo(W / 2 + 190, H - 56); x.lineTo(W - 70, H - 56); x.stroke();
-    x.globalAlpha = .88; x.fillStyle = '#D7E3F7'; x.font = '800 24px ' + FS; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.beginPath(); x.moveTo(70, H - 62); x.lineTo(W / 2 - 205, H - 62); x.stroke();
+    x.beginPath(); x.moveTo(W / 2 + 205, H - 62); x.lineTo(W - 70, H - 62); x.stroke();
+    x.globalAlpha = .9; x.fillStyle = '#D7E3F7'; x.font = '800 26px ' + FS; x.textAlign = 'center'; x.textBaseline = 'middle';
     if (R.appIcon) {
-      x.save(); rr(x, W / 2 - 146, H - 76, 40, 40, 9); x.clip(); x.drawImage(R.appIcon, W / 2 - 146, H - 76, 40, 40); x.restore();
+      x.save(); rr(x, W / 2 - 158, H - 84, 44, 44, 10); x.clip(); x.drawImage(R.appIcon, W / 2 - 158, H - 84, 44, 44); x.restore();
     }
-    x.fillText('DANS LA LUCARNE', W / 2 + 22, H - 55);
+    x.fillText('DANS LA LUCARNE', W / 2 + 22, H - 61);
     x.restore();
   }
   function bigTitle(x, txt, cy, size, fill, stroke) {
@@ -269,35 +267,36 @@
     x.drawImage(c, -c.width * s / 2, -c.height * s / 2, c.width * s, c.height * s); x.restore();
   }
 
-  /* ---------- médaillons V / N / D façon Salle des Badges ---------- */
+  /* ---------- pastilles V / N / D ultra lisibles (sans halo blanc derrière le chiffre) ---------- */
   function vndMedals(x, R, cy, rad) {
-    rad = rad || 74;
+    rad = rad || 82;
     const defs = [
-      ['V', R.stats.v, R.stats.v > 1 ? 'VICTOIRES' : 'VICTOIRE', ['#7CFFBA', '#17B26A', '#0C6E42'], '#7AFFBE', '#4CD08A'],
-      ['N', R.stats.n, R.stats.n > 1 ? 'NULS' : 'NUL', ['#EEF4FF', '#8FA4C7', '#4B5E7D'], '#FFFFFF', '#A9BDD8'],
-      ['D', R.stats.d, R.stats.d > 1 ? 'DÉFAITES' : 'DÉFAITE', ['#FFA399', '#E54842', '#7A1C1A'], '#FF9C94', '#FF7A70']
+      ['V', R.stats.v, R.stats.v > 1 ? 'VICTOIRES' : 'VICTOIRE', '#4CD08A', '#0A291C', '#6EFFB3', '#158A4E'],
+      ['N', R.stats.n, R.stats.n > 1 ? 'NULS' : 'NUL', '#C7D3E6', '#142033', '#FFFFFF', '#5E7291'],
+      ['D', R.stats.d, R.stats.d > 1 ? 'DÉFAITES' : 'DÉFAITE', '#FF7A70', '#2B1115', '#FF8E85', '#B0302A']
     ];
     defs.forEach((it, i) => {
-      const cx = 230 + i * 310;
-      const gColors = it[3], txtCol = it[4], haloCol = it[5];
-      if (it[1] > 0) glow(x, cx, cy, rad * 1.48, haloCol, .30);
+      const cx = 225 + i * 315;
+      const borderCol = it[3], coreBg = it[4], txtCol = it[5], darkRim = it[6];
       x.save();
-      x.shadowColor = 'rgba(0,0,0,.5)'; x.shadowBlur = 22; x.shadowOffsetY = 10;
+      x.shadowColor = 'rgba(0,0,0,.48)'; x.shadowBlur = 22; x.shadowOffsetY = 10;
+      /* Anneau extérieur net */
       const og = x.createLinearGradient(cx - rad, cy - rad, cx + rad, cy + rad);
-      og.addColorStop(0, gColors[0]); og.addColorStop(.52, gColors[1]); og.addColorStop(1, gColors[2]);
+      og.addColorStop(0, borderCol); og.addColorStop(1, darkRim);
       x.fillStyle = og; x.beginPath(); x.arc(cx, cy, rad, 0, Math.PI * 2); x.fill();
       x.shadowColor = 'transparent';
-      const ir = rad - 7;
-      const ig = x.createRadialGradient(cx - ir * .32, cy - ir * .42, ir * .08, cx, cy, ir);
-      ig.addColorStop(0, 'rgba(255,255,255,.26)'); ig.addColorStop(.55, 'rgba(10,20,38,.88)'); ig.addColorStop(1, 'rgba(5,12,24,.96)');
-      x.fillStyle = ig; x.beginPath(); x.arc(cx, cy, ir, 0, Math.PI * 2); x.fill();
-      x.lineWidth = 2; x.strokeStyle = 'rgba(255,255,255,.28)'; x.stroke();
-      x.fillStyle = txtCol; x.font = '900 ' + Math.round(rad * 1.08) + 'px ' + F9;
-      x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(it[1]), cx, cy + 4);
+      /* Fond sombre uni ultra contrasté (0 halo blanc derrière le chiffre !) */
+      const ir = rad - 8;
+      x.fillStyle = coreBg; x.beginPath(); x.arc(cx, cy, ir, 0, Math.PI * 2); x.fill();
+      x.lineWidth = 2; x.strokeStyle = 'rgba(255,255,255,.14)'; x.stroke();
+      /* Chiffre net, épais, parfaitement lisible */
+      x.fillStyle = it[1] > 0 ? txtCol : 'rgba(255,255,255,.88)';
+      x.font = '900 ' + Math.round(rad * 1.15) + 'px ' + F9;
+      x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(it[1]), cx, cy + 5);
       x.restore();
-      x.fillStyle = it[1] > 0 ? txtCol : '#C4D4EE';
-      x.font = '800 22px ' + FS; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
-      x.fillText(it[2], cx, cy + rad + 30);
+      x.fillStyle = it[1] > 0 ? txtCol : '#CBD8EE';
+      x.font = '800 26px ' + FS; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+      x.fillText(it[2], cx, cy + rad + 36);
     });
   }
 
@@ -492,65 +491,72 @@
   function teamRow(x, R, y0, y1) {
     const t = R.team || []; if (!t.length) return;
     const c2 = (R.club && R.club.c2) || '#F2C94C';
-    const px = 54, w = W - 108, h = Math.max(200, y1 - y0);
+    const px = 54, w = W - 108, h = Math.max(280, y1 - y0);
     x.save();
     const bg = x.createLinearGradient(0, y0, 0, y0 + h);
     bg.addColorStop(0, 'rgba(18,40,78,.72)'); bg.addColorStop(1, 'rgba(8,18,36,.92)');
-    x.fillStyle = bg; rr(x, px, y0, w, h, 26); x.fill();
-    x.lineWidth = 1.5; x.strokeStyle = hexA(c2, .38); x.stroke();
+    x.fillStyle = bg; rr(x, px, y0, w, h, 28); x.fill();
+    x.lineWidth = 1.5; x.strokeStyle = hexA(c2, .40); x.stroke();
 
     /* En-tête du bloc */
     x.textBaseline = 'alphabetic';
-    x.textAlign = 'left'; x.fillStyle = '#FFE58F'; x.font = '800 22px ' + FS;
-    x.fillText('★  L\'ÉQUIPE DU JOUR', px + 26, y0 + 38);
-    x.textAlign = 'right'; x.fillStyle = '#B8CBE8'; x.font = '700 19px ' + FS;
-    x.fillText(t.length + ' joueur' + (t.length > 1 ? 's' : '') + ' · 100 % collectif', px + w - 26, y0 + 37);
+    x.textAlign = 'left'; x.fillStyle = '#FFE58F'; x.font = '800 26px ' + FS;
+    x.fillText('★  L\'ÉQUIPE DU JOUR', px + 30, y0 + 44);
+    x.textAlign = 'right'; x.fillStyle = '#B8CBE8'; x.font = '700 22px ' + FS;
+    x.fillText(t.length + ' joueur' + (t.length > 1 ? 's' : '') + ' · 100 % collectif', px + w - 30, y0 + 43);
 
     const chips = collectiveChips(R);
-    const chipBand = chips.length ? 56 : 12;
-    const innerTop = y0 + 52, innerBot = y0 + h - chipBand - 8;
-    const cols = t.length <= 10 ? t.length : Math.ceil(t.length / 2), rows = Math.ceil(t.length / cols), gap = 12;
-    const iconH = 38, ratio = 534 / 380;
-    let cw = Math.min(148, (w - 48 - gap * (cols - 1)) / cols);
-    cw = Math.min(cw, ((innerBot - innerTop) / rows - iconH) / ratio);
-    cw = Math.max(66, cw);
+    const chipBand = chips.length ? 68 : 16;
+    const innerTop = y0 + 62, innerBot = y0 + h - chipBand - 12;
+
+    /* V5.3 (9:16 vertical) : cartes sur 2 lignes (3 par ligne pour 5–6 joueurs) → cartes & stats bien plus grandes ! */
+    const cols = t.length <= 3 ? t.length : t.length <= 6 ? Math.ceil(t.length / 2) : t.length <= 8 ? 4 : Math.ceil(t.length / 3);
+    const rows = Math.ceil(t.length / cols);
+    const gapX = cols <= 3 ? 28 : 18, gapY = 18;
+    const iconH = 54, ratio = 534 / 380;
+    let cw = Math.min(cols <= 3 ? 226 : 196, (w - 64 - gapX * (cols - 1)) / cols);
+    cw = Math.min(cw, (((innerBot - innerTop) - gapY * (rows - 1)) / rows - iconH) / ratio);
+    cw = Math.max(82, cw);
     const ch = cw * ratio;
-    const startY = innerTop + Math.max(0, (innerBot - innerTop - rows * (ch + iconH)) / 2);
+    const totalGridH = rows * (ch + iconH) + gapY * (rows - 1);
+    const startY = innerTop + Math.max(0, (innerBot - innerTop - totalGridH) / 2);
 
     t.forEach((p, i) => {
       const r = Math.floor(i / cols), inRow = Math.min(cols, t.length - r * cols), c = i % cols;
-      const rowW = inRow * cw + (inRow - 1) * gap, cx = px + (w - rowW) / 2 + c * (cw + gap), cy = startY + r * (ch + iconH);
-      x.save(); x.shadowColor = 'rgba(0,0,0,.5)'; x.shadowBlur = 16; x.shadowOffsetY = 6;
+      const rowW = inRow * cw + (inRow - 1) * gapX;
+      const cx = px + (w - rowW) / 2 + c * (cw + gapX);
+      const cy = startY + r * (ch + iconH + gapY);
+      x.save(); x.shadowColor = 'rgba(0,0,0,.52)'; x.shadowBlur = 20; x.shadowOffsetY = 8;
       if (p.card && p.card.width) x.drawImage(p.card, cx, cy, cw, ch);
       x.restore();
       if (p.star) {
-        x.fillStyle = goldFill(x, cy - 14, cy + 14); x.beginPath(); x.arc(cx + cw - 8, cy + 10, 16, 0, 7); x.fill();
-        x.fillStyle = '#2A1C00'; star(x, cx + cw - 8, cy + 10, 10);
+        x.fillStyle = goldFill(x, cy - 16, cy + 16); x.beginPath(); x.arc(cx + cw - 10, cy + 12, 20, 0, 7); x.fill();
+        x.fillStyle = '#2A1C00'; star(x, cx + cw - 10, cy + 12, 12);
       }
-      const ir = Math.max(10, Math.min(14, cw * .11)), iw = iconsWidth(x, ir, p.b, p.pd);
+      const ir = Math.max(13, Math.min(18, cw * .095)), iw = iconsWidth(x, ir, p.b, p.pd);
       if (iw) {
-        const bw = iw + 18, bh = Math.round(ir * 2 + 8), bx = cx + (cw - bw) / 2, by = cy + ch + 5;
-        x.fillStyle = 'rgba(0,0,0,.42)'; rr(x, bx, by, bw, bh, bh / 2); x.fill();
-        x.lineWidth = 1; x.strokeStyle = 'rgba(255,255,255,.16)'; x.stroke();
-        iconCount(x, bx + 9, by + bh / 2, ir, p.b, p.pd, '#FFFFFF');
+        const bw = iw + 24, bh = Math.round(ir * 2 + 12), bx = cx + (cw - bw) / 2, by = cy + ch + 8;
+        x.fillStyle = 'rgba(0,0,0,.48)'; rr(x, bx, by, bw, bh, bh / 2); x.fill();
+        x.lineWidth = 1.5; x.strokeStyle = 'rgba(255,255,255,.22)'; x.stroke();
+        iconCount(x, bx + 12, by + bh / 2, ir, p.b, p.pd, '#FFFFFF');
       }
     });
 
     /* Ruban des 3 faits collectifs / positifs */
     if (chips.length) {
       const lineY = y0 + h - chipBand - 4;
-      x.strokeStyle = 'rgba(255,255,255,.11)'; x.lineWidth = 1.5;
-      x.beginPath(); x.moveTo(px + 26, lineY); x.lineTo(px + w - 26, lineY); x.stroke();
+      x.strokeStyle = 'rgba(255,255,255,.12)'; x.lineWidth = 1.5;
+      x.beginPath(); x.moveTo(px + 28, lineY); x.lineTo(px + w - 28, lineY); x.stroke();
       const icons = ['🔥', '🤝', '🎯'];
       const fullChips = chips.map((c, i) => icons[i % icons.length] + ' ' + c);
-      x.font = '800 18px ' + FS;
+      x.font = '800 22px ' + FS;
       const gapC = 14;
-      const widths = fullChips.map(s => x.measureText(s).width + 30);
+      const widths = fullChips.map(s => x.measureText(s).width + 34);
       const totW = widths.reduce((a, b) => a + b, 0) + gapC * (widths.length - 1);
       let cx = px + (w - totW) / 2;
       const cy = lineY + (chipBand / 2) + 2;
       fullChips.forEach((lbl, i) => {
-        const bw = widths[i], bh = 36;
+        const bw = widths[i], bh = 44;
         x.fillStyle = hexA(c2, .14); rr(x, cx, cy - bh / 2, bw, bh, bh / 2); x.fill();
         x.lineWidth = 1.5; x.strokeStyle = hexA(c2, .45); x.stroke();
         x.fillStyle = '#FFF5D2'; x.textAlign = 'center'; x.textBaseline = 'middle';
@@ -587,27 +593,30 @@
   function goalsList(x, R, y, yMax, title) {
     const gs = R.goals || [];
     if (!gs.length) return y;
-    const px = 54, w = W - 108, h = Math.max(96, yMax - y);
+    const cols = gs.length > 6 ? 2 : 1, rows = Math.ceil(gs.length / cols);
+    const maxInner = Math.max(96, yMax - y) - 68;
+    const rowH = Math.min(74, maxInner / rows), k = Math.max(.62, Math.min(1.22, rowH / 56));
+    const h = Math.min(yMax - y, Math.max(140, 74 + rows * rowH));
+    const px = 54, w = W - 108;
     x.save();
-    x.fillStyle = 'rgba(9,22,44,.68)'; rr(x, px, y, w, h, 22); x.fill();
+    x.fillStyle = 'rgba(9,22,44,.68)'; rr(x, px, y, w, h, 24); x.fill();
     x.lineWidth = 1.5; x.strokeStyle = 'rgba(255,255,255,.12)'; x.stroke();
-    x.fillStyle = '#FFE58F'; x.font = '800 22px ' + FS; x.textAlign = 'left'; x.textBaseline = 'alphabetic';
-    x.fillText(title || 'LES BUTS', px + 28, y + 36);
-    const iy = y + 50;
-    const cols = gs.length > 5 ? 2 : 1, rows = Math.ceil(gs.length / cols), colW = cols === 2 ? (w - 80) / 2 : (w - 56);
-    const rowH = Math.min(52, (h - 62) / rows), k = Math.max(.55, rowH / 52);
+    x.fillStyle = '#FFE58F'; x.font = '800 24px ' + FS; x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+    x.fillText(title || 'LES BUTS', px + 30, y + 42);
+    const iy = y + 54;
+    const colW = cols === 2 ? (w - 84) / 2 : (w - 60);
     gs.forEach((g, i) => {
-      const c = Math.floor(i / rows), r = i % rows, cx = px + 28 + c * (colW + 24), by = iy + (r + 1) * rowH - rowH * .24;
+      const c = Math.floor(i / rows), r = i % rows, cx = px + 30 + c * (colW + 24), by = iy + (r + 1) * rowH - rowH * .24;
       drawBall(x, cx + 16 * k, by - 11 * k, 15 * k);
-      const minW = 64 * k, nx = cx + 40 * k, avail = colW - (nx - cx) - minW;
+      const minW = 68 * k, nx = cx + 42 * k, avail = colW - (nx - cx) - minW;
       x.textAlign = 'left'; x.fillStyle = g.me ? R.club.c2 : '#FFFFFF';
-      fit(x, g.who, g.pass ? avail * .58 : avail, Math.round(32 * k), '800', FS); x.fillText(g.who, nx, by);
+      fit(x, g.who, g.pass ? avail * .58 : avail, Math.round(33 * k), '800', FS); x.fillText(g.who, nx, by);
       const tw = x.measureText(g.who).width;
       if (g.pass) {
         const bx = nx + tw + 22 * k; drawBoot(x, bx, by - 10 * k, 13 * k);
-        x.fillStyle = '#C4D4EE'; fit(x, g.pass, cx + colW - minW - (bx + 18 * k), Math.round(26 * k), '600', FS); x.fillText(g.pass, bx + 18 * k, by);
+        x.fillStyle = '#C4D4EE'; fit(x, g.pass, cx + colW - minW - (bx + 18 * k), Math.round(27 * k), '600', FS); x.fillText(g.pass, bx + 18 * k, by);
       }
-      x.textAlign = 'right'; x.fillStyle = '#FFE58F'; x.font = '800 ' + Math.round(30 * k) + 'px ' + F9; x.fillText(g.min + '\'', cx + colW, by);
+      x.textAlign = 'right'; x.fillStyle = '#FFE58F'; x.font = '800 ' + Math.round(31 * k) + 'px ' + F9; x.fillText(g.min + '\'', cx + colW, by);
     });
     x.restore();
     return y + h;
@@ -639,76 +648,77 @@
   /* ---------- les modèles Collector & Badges ---------- */
   const T = {};
 
-  /* 1. Vainqueur de tournoi */
+  /* 1. Vainqueur de tournoi (9:16 vertical) */
   T.champion = (x, R) => {
     background(x, R, 'win');
-    rays(x, W / 2, 290, '#F5C542', 28, .08);
-    glow(x, W / 2, 290, 340, '#F5C542', .34);
-    confetti(x, [R.club.c2, '#F5C542', '#FFFFFF', R.club.c1], 130, 7, 560);
+    rays(x, W / 2, 330, '#F5C542', 28, .08);
+    glow(x, W / 2, 330, 380, '#F5C542', .34);
+    confetti(x, [R.club.c2, '#F5C542', '#FFFFFF', R.club.c1], 145, 7, 660);
     header(x, R, '🏆 TOURNOI');
     const extra = !!(R.tree || R.place);
-    trophy(x, W / 2, extra ? 268 : 290, extra ? 148 : 168);
-    let y = extra ? 454 : 496;
-    bigTitle(x, 'VAINQUEUR', y, extra ? 128 : 138, goldFill(x, y - 110, y), '#3A2800');
+    trophy(x, W / 2, extra ? 310 : 340, extra ? 172 : 196);
+    let y = extra ? 520 : 570;
+    bigTitle(x, 'VAINQUEUR', y, extra ? 140 : 150, goldFill(x, y - 120, y), '#3A2800');
     if (R.tree) {
-      y += 54;
-      x.save(); x.textAlign = 'center'; fit(x, R.tree.toUpperCase(), W - 160, 52, '900', F9, true);
+      y += 62;
+      x.save(); x.textAlign = 'center'; fit(x, R.tree.toUpperCase(), W - 140, 58, '900', F9, true);
       x.lineWidth = 8; x.strokeStyle = 'rgba(0,0,0,.48)'; x.strokeText(R.tree.toUpperCase(), W / 2, y);
       x.fillStyle = R.treeCol || '#FFC46B'; x.fillText(R.tree.toUpperCase(), W / 2, y); x.restore();
     }
-    y += 46;
-    pill(x, R.title + (R.place ? ' · ' + R.place : ''), W / 2, y - 24, 'rgba(255,255,255,.10)', '#FFFFFF', 26, 'center', 'rgba(255,255,255,.22)');
-    const yt = y + 36;
-    statTiles(x, [[R.stats.mj, 'matchs'], [R.stats.v, 'victoires', '#4CD08A'], [R.stats.bp, 'marqués', '#4CD08A'], [R.stats.bc, 'encaissés', '#FF7A70']], yt, 96);
-    const yb = matchRows(x, R, 54, yt + 114, W - 108, 56, 210);
-    teamRow(x, R, yb + 18, H - 96);
+    y += 56;
+    pill(x, R.title + (R.place ? ' · ' + R.place : ''), W / 2, y - 26, 'rgba(255,255,255,.10)', '#FFFFFF', 28, 'center', 'rgba(255,255,255,.22)');
+    const yt = y + 48;
+    statTiles(x, [[R.stats.mj, 'matchs'], [R.stats.v, 'victoires', '#4CD08A'], [R.stats.bp, 'marqués', '#4CD08A'], [R.stats.bc, 'encaissés', '#FF7A70']], yt, 120);
+    const yb = matchRows(x, R, 54, yt + 144, W - 108, 66, 260);
+    teamRow(x, R, yb + 28, H - 108);
     footer(x, R);
   };
 
-  /* 2. Victoire (match seul) */
+  /* 2. Victoire (match seul, 9:16 vertical) */
   T.win = (x, R) => {
     background(x, R, 'win');
-    glow(x, W / 2, 420, 460, R.club.c2, .22);
-    confetti(x, [R.club.c2, '#FFFFFF', '#4CD08A'], 65, 11, 330);
+    glow(x, W / 2, 520, 500, R.club.c2, .22);
+    confetti(x, [R.club.c2, '#FFFFFF', '#4CD08A'], 80, 11, 440);
     header(x, R, R.label);
-    x.fillStyle = '#7ED6FF'; x.font = '800 24px ' + FS; x.textAlign = 'center'; x.fillText('⚽ BRAVO L\'ÉQUIPE !', W / 2, 198);
-    bigTitle(x, 'VICTOIRE', 318, 152, goldFill(x, 200, 318), 'rgba(0,0,0,.45)');
-    scoreRow(x, R, R.matches[0], 484);
-    goalsList(x, R, 634, 966, 'LES BUTS DU MATCH');
-    bestBox(x, R, 1004);
+    x.fillStyle = '#7ED6FF'; x.font = '800 28px ' + FS; x.textAlign = 'center'; x.fillText('⚽ BRAVO L\'ÉQUIPE !', W / 2, 248);
+    bigTitle(x, 'VICTOIRE', 392, 176, goldFill(x, 260, 392), 'rgba(0,0,0,.45)');
+    scoreRow(x, R, R.matches[0], 586);
+    const yg = goalsList(x, R, 758, 1340, 'LES BUTS DU MATCH');
+    bestBox(x, R, Math.max(1140, Math.min(1430, yg + 80)));
     footer(x, R);
   };
 
-  /* 3. Match nul */
+  /* 3. Match nul (9:16 vertical) */
   T.draw = (x, R) => {
     background(x, R, 'draw');
     header(x, R, R.label);
-    bigTitle(x, 'MATCH NUL', 284, 140, '#FFFFFF', 'rgba(0,0,0,.4)');
-    x.fillStyle = '#C8D8F2'; x.font = '600 32px ' + FB; x.textAlign = 'center'; x.fillText(R.quote, W / 2, 344);
-    scoreRow(x, R, R.matches[0], 502);
-    goalsList(x, R, 650, 966, 'LES BUTS DU MATCH');
-    bestBox(x, R, 1004);
+    bigTitle(x, 'MATCH NUL', 340, 160, '#FFFFFF', 'rgba(0,0,0,.4)');
+    x.fillStyle = '#C8D8F2'; x.font = '600 36px ' + FB; x.textAlign = 'center'; x.fillText(R.quote, W / 2, 412);
+    scoreRow(x, R, R.matches[0], 594);
+    const yg = goalsList(x, R, 766, 1340, 'LES BUTS DU MATCH');
+    bestBox(x, R, Math.max(1140, Math.min(1430, yg + 80)));
     footer(x, R);
   };
 
-  /* 4. Défaite : sobre, digne & encourageant */
+  /* 4. Défaite : sobre, digne & encourageant (9:16 vertical) */
   T.loss = (x, R) => {
     background(x, R, 'loss');
     header(x, R, R.label);
-    x.textAlign = 'center'; x.fillStyle = 'rgba(200,214,238,.7)'; x.font = '800 30px ' + FS; x.fillText('DÉFAITE · ON GARDE LE SOURIRE', W / 2, 224);
-    bigTitle(x, R.quoteTitle, 326, 110, '#FFFFFF');
-    x.fillStyle = '#B8CAE6'; x.font = '600 30px ' + FB; x.fillText(R.quote, W / 2, 382);
-    scoreRow(x, R, R.matches[0], 534);
-    goalsList(x, R, 682, 968, 'NOS BUTS');
-    if (R.best) bestBox(x, R, 1004, '#FFFFFF', '#0D1118');
+    x.textAlign = 'center'; x.fillStyle = 'rgba(200,214,238,.72)'; x.font = '800 32px ' + FS; x.fillText('DÉFAITE · ON GARDE LE SOURIRE', W / 2, 270);
+    bigTitle(x, R.quoteTitle, 386, 124, '#FFFFFF');
+    x.fillStyle = '#B8CAE6'; x.font = '600 34px ' + FB; x.fillText(R.quote, W / 2, 452);
+    scoreRow(x, R, R.matches[0], 628);
+    const yg = goalsList(x, R, 800, 1340, 'NOS BUTS');
+    const by = Math.max(1140, Math.min(1430, yg + 80));
+    if (R.best) bestBox(x, R, by, '#FFFFFF', '#0D1118');
     else {
-      x.fillStyle = 'rgba(255,255,255,.08)'; rr(x, 54, 1004, W - 108, 178, 24); x.fill();
-      x.fillStyle = '#FFFFFF'; x.font = '800 38px ' + FS; x.textAlign = 'center'; x.fillText('PROCHAIN MATCH : ON REMET ÇA !', W / 2, 1104);
+      x.fillStyle = 'rgba(255,255,255,.08)'; rr(x, 54, by, W - 108, 224, 24); x.fill();
+      x.fillStyle = '#FFFFFF'; x.font = '800 40px ' + FS; x.textAlign = 'center'; x.fillText('PROCHAIN MATCH : ON REMET ÇA !', W / 2, by + 124);
     }
     footer(x, R);
   };
 
-  /* 5. Bilan de plateau / tournoi (Proposition A : Collector & Badges) */
+  /* 5. Bilan de plateau / tournoi (9:16 vertical — Collector & Badges + grandes cartes sur 2 lignes) */
   T.series = (x, R) => {
     const good = R.stats.v >= R.stats.d;
     background(x, R, good ? 'win' : 'loss');
@@ -716,17 +726,17 @@
 
     const invaincu = R.stats.mj > 0 && R.stats.d === 0 && R.stats.v > 0;
     const eyebrow = invaincu ? '⚽ JOURNÉE INVAINCUE · BRAVO L\'ÉQUIPE !' : good ? '⚽ BELLE AVENTURE COLLECTIVE !' : '⚽ MERCI POUR VOTRE ÉNERGIE !';
-    x.fillStyle = '#7ED6FF'; x.font = '800 22px ' + FS; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
-    x.fillText(eyebrow, W / 2, 188);
+    x.fillStyle = '#7ED6FF'; x.font = '800 26px ' + FS; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+    x.fillText(eyebrow, W / 2, 224);
 
-    bigTitle(x, R.headline, 286, 104, good ? goldFill(x, 195, 290) : '#FFFFFF', 'rgba(0,0,0,.45)');
+    bigTitle(x, R.headline, 332, 118, good ? goldFill(x, 225, 336) : '#FFFFFF', 'rgba(0,0,0,.45)');
     const sub = [R.title, R.tree, R.place].filter(Boolean).join(' · ');
-    pill(x, sub, W / 2, 304, 'rgba(255,255,255,.10)', '#FFFFFF', 26, 'center', 'rgba(255,255,255,.22)');
+    pill(x, sub, W / 2, 356, 'rgba(255,255,255,.10)', '#FFFFFF', 28, 'center', 'rgba(255,255,255,.22)');
 
-    vndMedals(x, R, 444, 72);
-    goalsStrip(x, R, 566);
-    const yb = matchRows(x, R, 54, 678, W - 108, 72, 268);
-    teamRow(x, R, yb + 20, H - 96);
+    vndMedals(x, R, 520, 82);
+    goalsStrip(x, R, 672);
+    const yb = matchRows(x, R, 54, 796, W - 108, 78, 286);
+    teamRow(x, R, yb + 26, H - 108);
     footer(x, R);
   };
 
@@ -742,16 +752,16 @@
     return canvas;
   }
 
-  /* V4 / V5.2 : image de composition à partager (1080 × 1350) avec terrain, mini-cartes FUT et décor saisonnier */
+  /* V4 / V5.3 : image de composition à partager (1080 × 1920) avec grand terrain, mini-cartes FUT et décor saisonnier */
   function drawCompo(canvas, C) {
     canvas.width = W; canvas.height = H;
     const x = canvas.getContext('2d');
     background(x, C, 'win');
     header(x, C, ('À ' + (C.format || '8')).toUpperCase());
     const sub = [C.phase, C.lieu].filter(Boolean).join(' · ');
-    bigTitle(x, 'VS ' + String(C.opp || '?').toUpperCase(), 242, 84, goldFill(x, 170, 245), 'rgba(0,0,0,.4)');
-    if (sub) { x.fillStyle = '#C8D8F2'; x.textAlign = 'center'; fit(x, sub, W - 120, 28, '700', FS); x.fillText(sub, W / 2, 282); }
-    const px = 110, py = sub ? 306 : 284, pw = W - 220, ph = 842;
+    bigTitle(x, 'VS ' + String(C.opp || '?').toUpperCase(), 274, 96, goldFill(x, 190, 278), 'rgba(0,0,0,.4)');
+    if (sub) { x.fillStyle = '#C8D8F2'; x.textAlign = 'center'; fit(x, sub, W - 120, 32, '700', FS); x.fillText(sub, W / 2, 322); }
+    const px = 76, py = sub ? 356 : 332, pw = W - 152, ph = 1280;
     x.save(); rr(x, px, py, pw, ph, 26); x.clip();
     x.fillStyle = '#2C7A33'; x.fillRect(px, py, pw, ph);
     for (let i = 0; i < 12; i++) { x.fillStyle = i % 2 ? '#45A342' : '#3B9539'; x.fillRect(px + 20, py + 20 + (ph - 40) * i / 12, pw - 40, (ph - 40) / 12 + 1); }
@@ -785,44 +795,46 @@
     return canvas;
   }
 
-  /* V4 / V5.2 : image de fiche joueur à partager (1080 × 1350) */
+  /* V4 / V5.3 : image de fiche joueur à partager (1080 × 1920) */
   function drawFiche(canvas, F) {
     canvas.width = W; canvas.height = H;
     const x = canvas.getContext('2d');
     background(x, F, 'win');
     header(x, F, String(F.scope || '').toUpperCase());
     if (F.card && F.card.width) {
-      x.save(); x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = 28; x.shadowOffsetY = 12;
-      x.drawImage(F.card, 64, 188, 320, Math.round(320 * 534 / 380)); x.restore();
+      x.save(); x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = 32; x.shadowOffsetY = 14;
+      x.drawImage(F.card, 64, 244, 380, Math.round(380 * 534 / 380)); x.restore();
     }
     x.textAlign = 'left'; x.textBaseline = 'alphabetic';
-    x.fillStyle = '#FFFFFF'; fit(x, String(F.name || '').toUpperCase(), 580, 92, '900', F9, true); x.fillText(String(F.name || '').toUpperCase(), 424, 304);
-    x.fillStyle = '#FFE58F'; x.font = '800 36px ' + FS;
-    x.fillText([F.numero ? 'N°' + F.numero : '', F.poste].filter(Boolean).join(' · ').toUpperCase(), 424, 360);
-    if (F.starts) { x.fillStyle = '#C8D8F2'; x.font = '600 28px ' + FB; x.fillText(F.starts, 424, 412); }
+    x.fillStyle = '#FFFFFF'; fit(x, String(F.name || '').toUpperCase(), 540, 108, '900', F9, true); x.fillText(String(F.name || '').toUpperCase(), 484, 382);
+    x.fillStyle = '#FFE58F'; x.font = '800 40px ' + FS;
+    x.fillText([F.numero ? 'N°' + F.numero : '', F.poste].filter(Boolean).join(' · ').toUpperCase(), 484, 444);
+    if (F.starts) { x.fillStyle = '#C8D8F2'; x.font = '600 32px ' + FB; x.fillText(F.starts, 484, 502); }
     if (F.duo) {
-      x.fillStyle = 'rgba(9,22,44,.78)'; rr(x, 424, 446, 598, 92, 18); x.fill();
+      x.fillStyle = 'rgba(9,22,44,.78)'; rr(x, 484, 542, 542, 108, 20); x.fill();
       x.lineWidth = 1.5; x.strokeStyle = 'rgba(242,201,76,.42)'; x.stroke();
-      x.fillStyle = '#FFE58F'; x.font = '800 20px ' + FS; x.fillText('🤝 MEILLEUR COMPLICE', 448, 480);
-      x.fillStyle = '#FFFFFF'; fit(x, F.duo, 550, 32, '800', FS); x.fillText(F.duo, 448, 520);
+      x.fillStyle = '#FFE58F'; x.font = '800 22px ' + FS; x.fillText('🤝 MEILLEUR COMPLICE', 512, 582);
+      x.fillStyle = '#FFFFFF'; fit(x, F.duo, 490, 34, '800', FS); x.fillText(F.duo, 512, 628);
     }
-    statTiles(x, [[F.st.mj, 'matchs'], [F.st.b, 'buts', F.club.c2], [F.st.pd, 'passes D', '#6FB3FF']], 666, 128);
-    statTiles(x, [[F.st.v, 'victoires', '#4CD08A'], [F.st.bm, 'but / match'], [F.st.b + F.st.pd, 'G/A', '#FFC46B']], 812, 128);
+    statTiles(x, [[F.st.mj, 'matchs'], [F.st.b, 'buts', F.club.c2], [F.st.pd, 'passes D', '#6FB3FF']], 860, 168);
+    statTiles(x, [[F.st.v, 'victoires', '#4CD08A'], [F.st.bm, 'but / match'], [F.st.b + F.st.pd, 'G/A', '#FFC46B']], 1054, 168);
     const meds = (F.medals || []).slice(0, 6);
     if (meds.length) {
-      x.fillStyle = '#FFE58F'; x.font = '800 23px ' + FS; x.textAlign = 'left'; x.fillText('★  SES EXPLOITS', 62, 992);
-      const cols = Math.min(meds.length, 6), gap = 14, tw = (W - 108 - gap * (cols - 1)) / cols;
+      x.fillStyle = '#FFE58F'; x.font = '800 28px ' + FS; x.textAlign = 'left'; x.fillText('★  SES EXPLOITS', 62, 1308);
+      const cols = Math.min(meds.length, 3), rows = Math.ceil(meds.length / cols), gap = 18;
+      const tw = (W - 108 - gap * (cols - 1)) / cols, th = rows > 1 ? 212 : 240;
       meds.forEach((m, i) => {
-        const px = 54 + i * (tw + gap), py = 1012;
-        x.fillStyle = 'rgba(9,22,44,.78)'; rr(x, px, py, tw, 198, 20); x.fill();
+        const c = i % cols, r = Math.floor(i / cols);
+        const px = 54 + c * (tw + gap), py = 1338 + r * (th + gap);
+        x.fillStyle = 'rgba(9,22,44,.78)'; rr(x, px, py, tw, th, 22); x.fill();
         x.lineWidth = 1.5; x.strokeStyle = 'rgba(242,201,76,.35)'; x.stroke();
-        const cx = px + tw / 2, cy = py + 72;
-        x.beginPath(); x.arc(cx, cy, 44, 0, Math.PI * 2);
+        const cx = px + tw / 2, cy = py + 76;
+        x.beginPath(); x.arc(cx, cy, 46, 0, Math.PI * 2);
         x.fillStyle = m.tier === 'leg' ? '#4C24B8' : m.tier === 'gold' ? '#C98D1A' : '#188547'; x.fill();
         x.lineWidth = 4; x.strokeStyle = '#F5C542'; x.stroke();
-        x.font = '42px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(m.em, cx, cy + 2);
-        x.textBaseline = 'alphabetic'; x.fillStyle = '#FFFFFF'; fit(x, m.t, tw - 16, 23, '800', FS); x.fillText(m.t, cx, py + 152);
-        if (m.badge) { x.fillStyle = '#F5C542'; x.font = '800 21px ' + FS; x.fillText(m.badge, cx, py + 182); }
+        x.font = '44px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(m.em, cx, cy + 2);
+        x.textBaseline = 'alphabetic'; x.fillStyle = '#FFFFFF'; fit(x, m.t, tw - 18, 26, '800', FS); x.fillText(m.t, cx, py + 158);
+        if (m.badge) { x.fillStyle = '#F5C542'; x.font = '800 24px ' + FS; x.fillText(m.badge, cx, py + 192); }
       });
     }
     footer(x, F);
