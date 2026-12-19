@@ -284,6 +284,9 @@ function commentPos(pid, fromP, toP, customPlayers) {
   const lbl = p => ({ GB: 'Gardien', DEF: 'Défenseur', MIL: 'Milieu', ATT: 'Attaquant' }[p] || p);
   return 'Petite rotation tactique : ' + nom + ' glisse au poste de ' + lbl(toP) + ' !';
 }
+function commentForm(fromF, toF) {
+  return 'Ajustement tactique du coach ! L\'équipe passe en ' + toF + (fromF ? ' (depuis le ' + fromF + ')' : '') + ' pour la suite du match.';
+}
 
 /* Construit le fil commenté complet et déterministe d'un match (utilisé en direct ET après-match) */
 function buildLiveFeed(m, opts) {
@@ -318,7 +321,8 @@ function buildLiveFeed(m, opts) {
   gs.forEach((g, idx) => timeline.push({ type: 'goal', min: num(g.minute), ord: idx * 2, g }));
   const hist = compoHistOf(m);
   for (let i = 1; i < hist.length; i++) {
-    const h = hist[i], evs = Array.isArray(h.evs) ? h.evs : diffCompoEvents(hist[i - 1].places, h.places, m.format);
+    const h = hist[i], prev = hist[i - 1];
+    const evs = Array.isArray(h.evs) ? h.evs : diffCompoEvents(prev.places, h.places, m.format, prev.formation, h.formation);
     evs.forEach((ev, j) => timeline.push({ type: 'compo', min: num(h.min), ord: i * 100 + j + 0.5, ev, hid: 'ch_' + i + '_' + j }));
   }
   timeline.sort((a, b) => a.min - b.min || a.ord - b.ord);
@@ -334,7 +338,8 @@ function buildLiveFeed(m, opts) {
       feed.push({ kind: 'goal', id: g.id, min: item.min, sc: bp + '–' + bc, bp, bc, goal: g, text: txt });
     } else {
       const ev = item.ev;
-      if (ev.kind === 'gk') feed.push({ kind: 'gk', id: item.hid, min: item.min, ev, text: commentKeeper(ev.out, ev.in, customPlayers) });
+      if (ev.kind === 'form') feed.push({ kind: 'form', id: item.hid, min: item.min, ev, text: commentForm(ev.from, ev.to) });
+      else if (ev.kind === 'gk') feed.push({ kind: 'gk', id: item.hid, min: item.min, ev, text: commentKeeper(ev.out, ev.in, customPlayers) });
       else if (ev.kind === 'sub') feed.push({ kind: 'sub', id: item.hid, min: item.min, ev, text: commentSub(ev.out, ev.in, customPlayers) });
       else if (ev.kind === 'pos') feed.push({ kind: 'pos', id: item.hid, min: item.min, ev, text: commentPos(ev.pid, ev.from, ev.to, customPlayers) });
     }
@@ -381,20 +386,24 @@ function liveFeedHtml(m, opts) {
         (sub ? '<div class="ls-ev-sub sci' + (pNom ? ' has-p' : '') + '">' + sub + '</div>' : '') +
         '<p class="ls-ev-comm">' + esc(ev.text) + '</p></div>' +
         '<button type="button" class="ls-play" ' + replayAttr + ' aria-label="Revoir l\'animation du but">▶</button></div>';
-    } else if (ev.kind === 'gk' || ev.kind === 'sub' || ev.kind === 'pos') {
+    } else if (ev.kind === 'form' || ev.kind === 'gk' || ev.kind === 'sub' || ev.kind === 'pos') {
       const x = ev.ev || {};
       const kidIn = kid && (x.in === kid || x.out === kid || x.pid === kid);
       const outN = fxPlayerName(x.out, customPlayers), inN = fxPlayerName(x.in, customPlayers);
-      const ttl = ev.kind === 'gk'
-        ? '🧤 Changement de gardien' + (kidIn ? ' <span class="ls-star">★</span>' : '')
-        : ev.kind === 'sub'
-          ? '🔄 Remplacement' + (kidIn ? ' <span class="ls-star">★</span>' : '')
-          : '🔁 Rotation de poste' + (kidIn ? ' <span class="ls-star">★</span>' : '');
-      const sub = ev.kind === 'gk'
-        ? (outN ? esc(outN) + ' ➔ ' : '') + '<b>' + esc(inN || '?') + '</b> au goal'
-        : ev.kind === 'sub'
-          ? [inN ? '<span style="color:var(--win)">▲ ' + esc(inN) + '</span>' : '', outN ? '<span style="color:var(--loss)">▼ ' + esc(outN) + '</span>' : ''].filter(Boolean).join(' · ')
-          : esc(fxPlayerName(x.pid, customPlayers) + ' : ' + posteLbl(x.from) + ' ➔ ' + posteLbl(x.to));
+      const ttl = ev.kind === 'form'
+        ? '📐 Changement de formation'
+        : ev.kind === 'gk'
+          ? '🧤 Changement de gardien' + (kidIn ? ' <span class="ls-star">★</span>' : '')
+          : ev.kind === 'sub'
+            ? '🔄 Remplacement' + (kidIn ? ' <span class="ls-star">★</span>' : '')
+            : '🔁 Rotation de poste' + (kidIn ? ' <span class="ls-star">★</span>' : '');
+      const sub = ev.kind === 'form'
+        ? esc(x.from || '') + ' ➔ <b>' + esc(x.to || '') + '</b>'
+        : ev.kind === 'gk'
+          ? (outN ? esc(outN) + ' ➔ ' : '') + '<b>' + esc(inN || '?') + '</b> au goal'
+          : ev.kind === 'sub'
+            ? [inN ? '<span style="color:var(--win)">▲ ' + esc(inN) + '</span>' : '', outN ? '<span style="color:var(--loss)">▼ ' + esc(outN) + '</span>' : ''].filter(Boolean).join(' · ')
+            : esc(fxPlayerName(x.pid, customPlayers) + ' : ' + posteLbl(x.from) + ' ➔ ' + posteLbl(x.to));
       h += '<div class="ls-ev' + (kidIn ? ' kid' : '') + '"><span class="ls-min chg">' + num(ev.min) + '\'</span>' +
         '<div class="ls-ev-body"><div class="ls-ev-ttl">' + ttl + '</div><div class="ls-ev-sub">' + sub + '</div>' +
         '<p class="ls-ev-comm">' + esc(ev.text) + '</p></div></div>';
@@ -902,7 +911,7 @@ function buildHighlightsAndRedac_(e, singleMatch) {
         lines: [
           'Solide et attentif derrière ! ' + nm + ' a verrouillé les couloirs' + (o.cs ? ' (' + plural(o.cs, 'clean sheet', 'clean sheets') + ')' : '') + ' et permis à toute l\'équipe de jouer sereinement.',
           'Véritable rempart ! Même sans apparaître au tableau des buteurs, ' + nm + ' a coupé plein d\'actions adverses et lancé les contre-attaques.',
-          'On ne passe pas ! ' + nm + ' a assuré la sécurité derrière pendant ' + plural(o.mj, 'le match', 'les ' + o.mj + ' matchs') + '. Un travail précieux pour toute l\'équipe !'
+          'On ne passe pas ! ' + nm + ' a assuré la sécurité derrière pendant ' + (o.mj > 1 ? 'les ' + o.mj + ' matchs' : 'tout le match') + '. Un travail précieux pour toute l\'équipe !'
         ]
       };
     } else if (isMulti && o.mj === totalMs && !usedTags.has('moteur')) {

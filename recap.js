@@ -34,6 +34,7 @@
     return t.slice(0, Math.max(1, lo)).trim() + '…';
   }
   function wrapLines(x, txt, maxW, maxLines) {
+    if (maxLines <= 1) return [trunc(x, txt, maxW)];
     const words = String(txt || '').split(/\s+/).filter(Boolean);
     const lines = []; let cur = '';
     for (let i = 0; i < words.length; i++) {
@@ -221,15 +222,17 @@
     }
 
     /* Placement des cartes FUT avec badges ⚽ / 👟 flottants sur le bord droit */
-    const nRows = new Set(ps.map(p => p.y)).size || 3;
+    const rowYSet = new Set(ps.map(p => Math.round(p.y / 6)));
+    const nRows = Math.max(1, rowYSet.size);
     const maxPerRow = ps.reduce((acc, p) => {
-      const cnt = ps.filter(q => q.y === p.y).length;
+      const cnt = ps.filter(q => Math.abs(q.y - p.y) <= 6).length;
       return Math.max(acc, cnt);
     }, 1);
     const ratio = 534 / 380;
-    const maxHByRows = ((ph - 92) / nRows - 36);
-    const maxWByCols = ((pw - 110) / Math.max(1, maxPerRow)) - 42;
-    const cw = Math.max(88, Math.min(nRows <= 3 ? 142 : 114, maxHByRows / ratio, maxWByCols));
+    const maxHByRows = ((ph - 92) / nRows - (nRows >= 5 ? 24 : 34));
+    const maxWByCols = ((pw - 96) / Math.max(1, maxPerRow)) - (maxPerRow >= 4 ? 26 : 42);
+    const capW = nRows >= 5 ? 92 : nRows === 4 ? 114 : 142;
+    const cw = Math.max(76, Math.min(capW, maxHByRows / ratio, maxWByCols));
     const ch = cw * ratio;
 
     /* Zone interne utile sous les pilules du haut */
@@ -302,7 +305,7 @@
   }
 
   /* ---------- panneau La Rédac (sans sous-titre superflu) ---------- */
-  function drawRedac(x, R, py, ph, title) {
+  function drawRedac(x, R, py, ph, title, maxItems) {
     panel(x, PAD, py, CW, ph, 24);
     x.save();
     /* Titre seul en italique doré, ultra propre */
@@ -313,7 +316,7 @@
     x.fillStyle = '#F5C542';
     x.fillText(title || 'La Rédac', PAD + 68, py + 45);
 
-    const items = (R.redac || []).slice(0, 8);
+    const items = (R.redac || []).slice(0, maxItems || 8);
     if (!items.length) {
       x.fillStyle = '#C8D8F2'; x.font = '500 22px ' + FB; x.textAlign = 'center'; x.textBaseline = 'middle';
       x.fillText(R.quote || 'Belle énergie collective sur tout le terrain !', W / 2, py + ph / 2 + 12);
@@ -693,7 +696,8 @@
 
     const pitchY = hdrBot + 20;
     const pitchH = Math.max(660, redacY - 20 - pitchY);
-    const pitchTag = R.kind === 'tournoi' ? 'COMPO TYPE DU TOURNOI (POSTES LES PLUS JOUÉS)' : 'COMPO TYPE DU PLATEAU (POSTES LES PLUS JOUÉS)';
+    const fTag = R.formation ? ' · ' + R.formation : '';
+    const pitchTag = (R.kind === 'tournoi' ? 'COMPO TYPE DU TOURNOI' : 'COMPO TYPE DU PLATEAU') + fTag;
     drawPitchCompo(x, R, pitchY, pitchH, pitchTag);
 
     const redacTitle = R.kind === 'tournoi' ? 'La Rédac du tournoi' : 'La Rédac du plateau';
@@ -717,9 +721,9 @@
 
     const pitchY = momBot + 16;
     const pitchH = Math.max(620, redacY - 18 - pitchY);
-    drawPitchCompo(x, R, pitchY, pitchH, 'COMPO DU MATCH (POSTES LES PLUS JOUÉS)');
+    drawPitchCompo(x, R, pitchY, pitchH, 'COMPO DU MATCH' + (R.formation ? ' · ' + R.formation : ''));
 
-    drawRedac(x, R, redacY, redacH, 'La Rédac du match');
+    drawRedac(x, R, redacY, redacH, 'La Rédac du match', 6);
     drawBadgesBar(x, R, badgesY);
   }
 
@@ -774,7 +778,7 @@
     canvas.width = W; canvas.height = H;
     const x = canvas.getContext('2d');
     futBackground(x, C, 'win');
-    topBar(x, C, ('À ' + (C.format || '8')).toUpperCase());
+    topBar(x, C, ('À ' + (C.format || '8') + (C.formation ? ' · ' + C.formation : '')).toUpperCase());
     const sub = [C.phase, C.lieu].filter(Boolean).join(' · ');
     x.save(); x.textAlign = 'center'; x.textBaseline = 'alphabetic';
     x.fillStyle = '#F5C542'; fit(x, 'VS ' + String(C.opp || '?').toUpperCase(), W - 100, 86, '900', F9, true);

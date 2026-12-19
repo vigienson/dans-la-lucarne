@@ -1,6 +1,6 @@
 /* Dans la Lucarne : données, synchronisation avec le Google Sheet, outils communs */
 'use strict';
-const VERSION_APP = '5.4';
+const VERSION_APP = '5.5';
 const API_URL = ((window.PFT_CONFIG || {}).apiUrl || '').trim();
 const TABLES = ['Reglages', 'Saisons', 'Joueurs', 'Rencontres', 'Matchs', 'Buts', 'Images', 'Parents', 'Propositions'];
 
@@ -745,16 +745,120 @@ function bestTournament(sid) {
   eventsOf(sid).filter(e => e.type === 'tournoi').forEach(e => { const r = eventResult(e); if (r.rank != null && (!best || r.rank > best.r.rank)) best = { e, r }; });
   return best;
 }
-/* V4 / V4.6 : helpers statistiques & composition en direct (rotations, remplaçants, gardiens, postes) */
-const FORM_SLOTS = {
-  '5': ['GB', 'DEF', 'MIL', 'MIL', 'ATT'],
-  '8': ['GB', 'DEF', 'DEF', 'DEF', 'MIL', 'MIL', 'MIL', 'ATT'],
-  '11': ['GB', 'DEF', 'DEF', 'DEF', 'DEF', 'MIL', 'MIL', 'MIL', 'MIL', 'ATT', 'ATT']
+/* V4 / V4.6 / V5.5 : catalogue des formations tactiques (à 5, à 8, à 11) & helpers composition en direct */
+const FORMATIONS = {
+  '5': [
+    { id: '1-2-1', label: '1-2-1', desc: 'Losange · 1 déf., 2 mil., 1 att. (défaut)',
+      slots: [['GB', 50, 88, '🧤 GB'], ['DEF', 50, 66, 'DEF'], ['MIL', 21, 46, 'MIL G'], ['MIL', 79, 46, 'MIL D'], ['ATT', 50, 21, 'ATT']] },
+    { id: '2-2', label: '2-2', desc: 'Carré · 2 déf., 2 att.',
+      slots: [['GB', 50, 88, '🧤 GB'], ['DEF', 30, 60, 'DEF G'], ['DEF', 70, 60, 'DEF D'], ['ATT', 30, 25, 'ATT G'], ['ATT', 70, 25, 'ATT D']] }
+  ],
+  '8': [
+    { id: '3-3-1', label: '3-3-1', desc: 'Référence FFF · 3 déf., 3 mil., 1 att. (défaut)',
+      slots: [['GB', 50, 89, '🧤 GB'], ['DEF', 20, 67, 'DEF G'], ['DEF', 50, 68, 'DEF C'], ['DEF', 80, 67, 'DEF D'], ['MIL', 19, 44, 'MIL G'], ['MIL', 50, 45, 'MIL C'], ['MIL', 81, 44, 'MIL D'], ['ATT', 50, 19, 'ATT']] },
+    { id: '3-2-2', label: '3-2-2', desc: 'Solide derrière · 3 déf., 2 mil., 2 att.',
+      slots: [['GB', 50, 89, '🧤 GB'], ['DEF', 20, 68, 'DEF G'], ['DEF', 50, 69, 'DEF C'], ['DEF', 80, 68, 'DEF D'], ['MIL', 31, 45, 'MIL G'], ['MIL', 69, 45, 'MIL D'], ['ATT', 31, 20, 'ATT G'], ['ATT', 69, 20, 'ATT D']] },
+    { id: '2-3-2', label: '2-3-2', desc: 'Offensif · 2 déf., 3 mil., 2 att.',
+      slots: [['GB', 50, 89, '🧤 GB'], ['DEF', 31, 68, 'DEF G'], ['DEF', 69, 68, 'DEF D'], ['MIL', 19, 45, 'MIL G'], ['MIL', 50, 46, 'MIL C'], ['MIL', 81, 45, 'MIL D'], ['ATT', 31, 20, 'ATT G'], ['ATT', 69, 20, 'ATT D']] },
+    { id: '2-4-1', label: '2-4-1', desc: 'Maîtrise du milieu · 2 déf., 4 mil., 1 att.',
+      slots: [['GB', 50, 89, '🧤 GB'], ['DEF', 31, 69, 'DEF G'], ['DEF', 69, 69, 'DEF D'], ['MIL', 15, 44, 'MIL G'], ['MIL', 38, 47, 'MIL C'], ['MIL', 62, 47, 'MIL C'], ['MIL', 85, 44, 'MIL D'], ['ATT', 50, 19, 'ATT']] }
+  ],
+  '11': [
+    { id: '4-3-3', label: '4-3-3', desc: 'Classique offensif · 4 déf., 3 mil., 3 att. (défaut)',
+      slots: [['GB', 50, 90, '🧤 GB'], ['DEF', 14, 71, 'DEF G'], ['DEF', 38, 74, 'DEF C'], ['DEF', 62, 74, 'DEF C'], ['DEF', 86, 71, 'DEF D'], ['MIL', 22, 48, 'MIL G'], ['MIL', 50, 52, 'MIL C'], ['MIL', 78, 48, 'MIL D'], ['ATT', 19, 23, 'ATT G'], ['ATT', 50, 18, 'ATT'], ['ATT', 81, 23, 'ATT D']] },
+    { id: '4-4-2', label: '4-4-2', desc: 'Équilibré · 4 déf., 4 mil., 2 att.',
+      slots: [['GB', 50, 90, '🧤 GB'], ['DEF', 14, 71, 'DEF G'], ['DEF', 38, 74, 'DEF C'], ['DEF', 62, 74, 'DEF C'], ['DEF', 86, 71, 'DEF D'], ['MIL', 14, 47, 'MIL G'], ['MIL', 38, 50, 'MIL C'], ['MIL', 62, 50, 'MIL C'], ['MIL', 86, 47, 'MIL D'], ['ATT', 34, 21, 'ATT G'], ['ATT', 66, 21, 'ATT D']] },
+    { id: '4-2-3-1', label: '4-2-3-1', desc: 'Moderne · 4 déf., 2 récup., 3 off., 1 pointe',
+      slots: [['GB', 50, 90, '🧤 GB'], ['DEF', 14, 73, 'DEF G'], ['DEF', 38, 76, 'DEF C'], ['DEF', 62, 76, 'DEF C'], ['DEF', 86, 73, 'DEF D'], ['MIL', 35, 56, 'MIL'], ['MIL', 65, 56, 'MIL'], ['MIL', 17, 36, 'MIL G'], ['MIL', 50, 38, 'MIL C'], ['MIL', 83, 36, 'MIL D'], ['ATT', 50, 16, 'ATT']] },
+    { id: '3-5-2', label: '3-5-2', desc: '3 centraux · 2 pistons · 2 pointes',
+      slots: [['GB', 50, 90, '🧤 GB'], ['DEF', 22, 73, 'DEF G'], ['DEF', 50, 75, 'DEF C'], ['DEF', 78, 73, 'DEF D'], ['MIL', 13, 47, 'MIL G'], ['MIL', 33, 52, 'MIL C'], ['MIL', 50, 44, 'MIL C'], ['MIL', 67, 52, 'MIL C'], ['MIL', 87, 47, 'MIL D'], ['ATT', 34, 20, 'ATT G'], ['ATT', 66, 20, 'ATT D']] },
+    { id: '3-4-3', label: '3-4-3', desc: 'Très offensif · 3 déf., 4 mil., 3 att.',
+      slots: [['GB', 50, 90, '🧤 GB'], ['DEF', 22, 72, 'DEF G'], ['DEF', 50, 74, 'DEF C'], ['DEF', 78, 72, 'DEF D'], ['MIL', 15, 48, 'MIL G'], ['MIL', 38, 51, 'MIL C'], ['MIL', 62, 51, 'MIL C'], ['MIL', 85, 48, 'MIL D'], ['ATT', 19, 22, 'ATT G'], ['ATT', 50, 18, 'ATT'], ['ATT', 81, 22, 'ATT D']] }
+  ]
 };
+function defaultFormation(fmt) {
+  const list = FORMATIONS[String(fmt || '8')] || FORMATIONS['8'];
+  return list[0].id;
+}
+function formationsFor(fmt) { return FORMATIONS[String(fmt || '8')] || FORMATIONS['8']; }
+function formationDef(fmt, formId) {
+  const list = formationsFor(fmt);
+  return list.find(f => f.id === formId) || list[0];
+}
+function formationOf(m, customCompo) {
+  const fmt = String((m && m.format) || (m && DB.Rencontres[m.rencontre] && DB.Rencontres[m.rencontre].format) || '8');
+  const c = customCompo || (m && m.compo) || {};
+  return formationDef(fmt, c.formation).id;
+}
+function formSlotsOf(fmt, formId) {
+  return formationDef(fmt, formId).slots.map(s => s[0]);
+}
+const FORM_SLOTS = {
+  '5': formSlotsOf('5', '1-2-1'),
+  '8': formSlotsOf('8', '3-3-1'),
+  '11': formSlotsOf('11', '4-3-3')
+};
+/* Réaffectation intelligente des joueurs sur le terrain lors d'un changement de formation (garde le GB et chaque poste au mieux) */
+function remapPlacesToFormation(oldPlaces, fmt, oldFormId, newFormId) {
+  const oldDef = formationDef(fmt, oldFormId), newDef = formationDef(fmt, newFormId);
+  const pl = oldPlaces || {}, out = {};
+  if (pl[0]) out[0] = pl[0];
+  const usedSlots = new Set(out[0] ? [0] : []);
+  const entries = Object.keys(pl).map(k => +k).filter(k => k > 0 && pl[k])
+    .sort((a, b) => a - b)
+    .map(k => ({ pid: pl[k], oldSlot: k, role: (oldDef.slots[k] && oldDef.slots[k][0]) || (player(pl[k]) && player(pl[k]).poste) || 'MIL' }));
+  const placed = new Set(out[0] ? [out[0]] : []);
+  /* Passe 1 : même rôle exact dans la nouvelle formation */
+  entries.forEach(en => {
+    if (placed.has(en.pid)) return;
+    const idx = newDef.slots.findIndex((s, i) => i > 0 && !usedSlots.has(i) && s[0] === en.role);
+    if (idx >= 0) { out[idx] = en.pid; usedSlots.add(idx); placed.add(en.pid); }
+  });
+  /* Passe 2 : poste naturel du joueur s'il reste disponible */
+  entries.forEach(en => {
+    if (placed.has(en.pid)) return;
+    const nat = (player(en.pid) && player(en.pid).poste) || '';
+    const idx = nat ? newDef.slots.findIndex((s, i) => i > 0 && !usedSlots.has(i) && s[0] === nat) : -1;
+    if (idx >= 0) { out[idx] = en.pid; usedSlots.add(idx); placed.add(en.pid); }
+  });
+  /* Passe 3 : premier poste de champ libre */
+  entries.forEach(en => {
+    if (placed.has(en.pid)) return;
+    const idx = newDef.slots.findIndex((s, i) => i > 0 && !usedSlots.has(i));
+    if (idx >= 0) { out[idx] = en.pid; usedSlots.add(idx); placed.add(en.pid); }
+  });
+  return out;
+}
 function compoHistOf(m) {
   const c = (m && m.compo) || {};
-  if (Array.isArray(c.hist) && c.hist.length) return c.hist.slice().sort((a, b) => num(a.min) - num(b.min));
-  return [{ min: 0, places: Object.assign({}, c.places || {}) }];
+  const fmt = String((m && m.format) || (m && DB.Rencontres[m.rencontre] && DB.Rencontres[m.rencontre].format) || '8');
+  const defF = formationDef(fmt, c.formation).id;
+  if (Array.isArray(c.hist) && c.hist.length) {
+    return c.hist.slice().sort((a, b) => num(a.min) - num(b.min))
+      .map(h => Object.assign({}, h, { formation: formationDef(fmt, h.formation || defF).id }));
+  }
+  return [{ min: 0, formation: defF, places: Object.assign({}, c.places || {}) }];
+}
+/* Formation la plus utilisée en temps cumulé sur une liste de matchs (bilans plateau / tournoi / match) */
+function dominantFormationOf(ms, e) {
+  const byKey = {};
+  (ms || []).forEach(m => {
+    const fmt = String(m.format || (e && e.format) || '5');
+    const hist = compoHistOf(m), dur = matchDurationMin(m);
+    for (let i = 0; i < hist.length; i++) {
+      const t0 = num(hist[i].min);
+      const t1 = i + 1 < hist.length ? Math.max(t0, num(hist[i + 1].min)) : Math.max(t0, dur);
+      const dt = Math.max(1, t1 - t0);
+      const fId = formationDef(fmt, hist[i].formation || (m.compo && m.compo.formation)).id;
+      const key = fmt + '|' + fId;
+      byKey[key] = (byKey[key] || 0) + dt;
+    }
+  });
+  const best = Object.keys(byKey).sort((a, b) => byKey[b] - byKey[a])[0];
+  if (best) { const [fmt, formId] = best.split('|'); return { format: fmt, formation: formId, def: formationDef(fmt, formId) }; }
+  const fallbackFmt = String((ms && ms[0] && ms[0].format) || (e && e.format) || '5');
+  const fId = defaultFormation(fallbackFmt);
+  return { format: fallbackFmt, formation: fId, def: formationDef(fallbackFmt, fId) };
 }
 function compoAt(m, minute) {
   const hist = compoHistOf(m), t = num(minute);
@@ -821,8 +925,9 @@ function playerPostes(pid, sid) {
     const evs = sid === '*' ? rows('Rencontres').filter(e => DB.Saisons[e.saison] && TYPE_LBL[e.type]) : eventsOf(sid);
     const set = new Set();
     evs.forEach(e => matchesOf(e.id).filter(isDone).forEach(m => {
-      const slots = FORM_SLOTS[String(m.format || e.format || '8')] || FORM_SLOTS['8'];
+      const fmt = String(m.format || e.format || '8');
       compoHistOf(m).forEach(h => {
+        const slots = formSlotsOf(fmt, h.formation);
         const pl = h.places || {};
         Object.keys(pl).forEach(k => { if (pl[k] === pid && slots[+k]) set.add(slots[+k]); });
       });
@@ -832,15 +937,18 @@ function playerPostes(pid, sid) {
 }
 function playerCurrentRole(m, pid) {
   if (!m || !pid) return { onPitch: false, poste: '', bench: false };
-  const c = m.compo || {}, pl = c.places || {}, slots = FORM_SLOTS[String(m.format || '8')] || FORM_SLOTS['8'];
+  const c = m.compo || {}, pl = c.places || {}, slots = formSlotsOf(m.format || '8', formationOf(m));
   for (const k of Object.keys(pl)) {
     if (pl[k] === pid) return { onPitch: true, slot: +k, poste: slots[+k] || '' };
   }
   return { onPitch: false, poste: '', bench: (c.joueurs || []).includes(pid) };
 }
-function diffCompoEvents(prevPlaces, nextPlaces, fmt) {
-  const p = prevPlaces || {}, n = nextPlaces || {}, slots = FORM_SLOTS[String(fmt || '8')] || FORM_SLOTS['8'];
+function diffCompoEvents(prevPlaces, nextPlaces, fmt, prevForm, nextForm) {
+  const p = prevPlaces || {}, n = nextPlaces || {};
+  const f1Id = formationDef(fmt, prevForm).id, f2Id = formationDef(fmt, nextForm || prevForm).id;
+  const slots1 = formSlotsOf(fmt, f1Id), slots2 = formSlotsOf(fmt, f2Id);
   const evs = [];
+  if (prevForm && nextForm && f1Id !== f2Id) evs.push({ kind: 'form', from: f1Id, to: f2Id });
   if (p[0] !== n[0] && (p[0] || n[0])) evs.push({ kind: 'gk', out: p[0] || '', in: n[0] || '' });
   const prevIds = new Set(Object.values(p).filter(Boolean));
   const nextIds = new Set(Object.values(n).filter(Boolean));
@@ -851,11 +959,11 @@ function diffCompoEvents(prevPlaces, nextPlaces, fmt) {
   for (let i = pairs; i < ins.length; i++) evs.push({ kind: 'sub', out: '', in: ins[i] });
   for (let i = pairs; i < outs.length; i++) evs.push({ kind: 'sub', out: outs[i], in: '' });
   /* Rotations de postes sur le terrain (hors changement de gardien déjà noté) */
-  const posOf = (pl, id) => { for (const k of Object.keys(pl)) if (pl[k] === id) return slots[+k] || ''; return ''; };
+  const posOf = (pl, sl, id) => { for (const k of Object.keys(pl)) if (pl[k] === id) return sl[+k] || ''; return ''; };
   nextIds.forEach(id => {
     if (!prevIds.has(id) || id === n[0] || id === p[0]) return;
-    const f1 = posOf(p, id), f2 = posOf(n, id);
-    if (f1 && f2 && f1 !== f2) evs.push({ kind: 'pos', pid: id, from: f1, to: f2 });
+    const r1 = posOf(p, slots1, id), r2 = posOf(n, slots2, id);
+    if (r1 && r2 && r1 !== r2) evs.push({ kind: 'pos', pid: id, from: r1, to: r2 });
   });
   return evs;
 }

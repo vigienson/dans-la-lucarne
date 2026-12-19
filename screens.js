@@ -440,8 +440,16 @@ ACT.mergeAmicaux = (el, d) => {
 };
 
 /* ---------- nouvelle rencontre ---------- */
+function formationFieldHtml(fmt, formId, actName) {
+  const list = formationsFor(fmt), curF = formationDef(fmt, formId);
+  return '<div class="field"><span class="flab">📐 Formation</span><div class="chips">' +
+    list.map(x => '<button type="button" class="chip' + (x.id === curF.id ? ' on' : '') + '" data-a="' + actName + '" data-k="' + esc(x.id) + '">' + esc(x.label) + '</button>').join('') +
+    '</div><p class="mu" style="margin-top:2px">' + esc(curF.desc) + '</p></div>';
+}
 SCREENS.new = p => {
-  const f = p.f || (p.f = { date: todayIso(), heure: '', lieu: 'dom', format: LS.get('lastFormat', '8'), mtMin: LS.get('lastMtMin', ''), mtN: LS.get('lastMtN', '2'), titre: '', tab: true });
+  const defFmt = LS.get('lastFormat', '8');
+  const f = p.f || (p.f = { date: todayIso(), heure: '', lieu: 'dom', format: defFmt, formation: formationDef(defFmt, LS.get('lastForm_' + defFmt, defaultFormation(defFmt))).id, mtMin: LS.get('lastMtMin', ''), mtN: LS.get('lastMtN', '2'), titre: '', tab: true });
+  f.formation = formationDef(f.format, f.formation).id;
   const t = p.type || 'amical';
   let h = topBar('Nouvelle rencontre', TYPE_LBL[t], { back: true });
   h += '<div class="main">';
@@ -450,6 +458,7 @@ SCREENS.new = p => {
   h += '<div class="row"><div class="field" style="flex:1"><label for="nDate">Date</label><input id="nDate" type="date" class="inp" name="date" value="' + esc(f.date) + '"></div><div class="field" style="flex:1"><label for="nHeure">Heure</label><input id="nHeure" type="time" class="inp" name="heure" value="' + esc(f.heure) + '"></div></div>';
   h += '<div class="field"><span class="flab">Lieu</span><div class="chips">' + Object.keys(LIEU_LBL).map(k => '<button type="button" class="chip' + (f.lieu === k ? ' on' : '') + '" data-a="newLieu" data-k="' + k + '">' + LIEU_LBL[k] + '</button>').join('') + '</div></div>';
   h += '<div class="field"><span class="flab">Format de jeu</span><div class="row">' + [['5', 'futsal, U7-U9'], ['8', 'U10-U13'], ['11', 'grand terrain']].map(x => '<button type="button" class="fmt' + (f.format === x[0] ? ' on' : '') + '" data-a="newFmt" data-k="' + x[0] + '"><b>à ' + x[0] + '</b><span>' + x[1] + '</span></button>').join('') + '</div></div>';
+  h += formationFieldHtml(f.format, f.formation, 'newForm');
   h += '<div class="row" style="align-items:flex-end"><div class="field" style="flex:1"><label for="nMt">Durée d\'une mi-temps</label><div class="row" style="gap:8px"><input id="nMt" class="inp" name="mtMin" type="number" inputmode="numeric" min="1" max="60" value="' + esc(f.mtMin) + '" placeholder="ex. 25" style="width:90px"><span class="mu">minutes</span></div></div>' +
     '<div class="field"><span class="flab">Mi-temps</span><div class="seg" style="padding:3px">' + ['1', '2'].map(n => '<button type="button" class="' + (String(f.mtN) === n ? 'on' : '') + '" data-a="newMtN" data-k="' + n + '" style="min-height:40px;padding:0 14px">' + n + '</button>').join('') + '</div></div></div>' +
     '<p class="mu" style="margin-top:-6px">Le chronomètre du match suit ces durées (laisser vide pour un chrono libre).</p>';
@@ -465,34 +474,48 @@ function readNewForm() {
 }
 ACT.newType = (el, d) => { readNewForm(); cur().p.type = d.t; render(); };
 ACT.newLieu = (el, d) => { readNewForm().lieu = d.k; render(); };
-ACT.newFmt = (el, d) => { readNewForm().format = d.k; render(); };
+ACT.newFmt = (el, d) => { const f = readNewForm(); f.format = d.k; f.formation = formationDef(d.k, LS.get('lastForm_' + d.k, defaultFormation(d.k))).id; render(); };
+ACT.newForm = (el, d) => { const f = readNewForm(); f.formation = formationDef(f.format, d.k).id; render(); };
 ACT.newMtN = (el, d) => { readNewForm().mtN = d.k; render(); };
 ACT.newCreate = () => {
   const f = readNewForm(), t = cur().p.type || 'amical';
   if (!f.titre) { toast(t === 'amical' ? 'Indique l\'équipe adverse.' : 'Indique un titre.'); $('#nTitre').focus(); return; }
+  const formId = formationDef(f.format, f.formation).id;
   LS.set('lastFormat', f.format);
+  LS.set('lastForm_' + f.format, formId);
   const mtMin = Math.max(0, Math.min(60, parseInt(f.mtMin, 10) || 0)), mtN = f.mtN === '1' ? 1 : 2;
   LS.set('lastMtMin', mtMin ? String(mtMin) : ''); LS.set('lastMtN', String(mtN));
   const e = { id: uid('R'), saison: reg('saison'), type: t, titre: f.titre, orga: t === 'tournoi' && f.orga ? f.orga : null, date: f.date || todayIso(), heure: f.heure, lieu: f.lieu, format: f.format, duree: mtMin ? (mtN === 2 ? '2 × ' + mtMin + ' min' : mtMin + ' min') : (mtN === 1 ? '1 mi-temps' : ''), mitemps: mtN + 'x' + (mtMin || ''), tab: t === 'tournoi' ? !!f.tab : false, statut: 'en_cours', creeLe: nowIso() };
   const ops = [put('Rencontres', e)];
   if (t === 'amical') {
-    const m = newMatch(e, f.titre, '');
+    const m = newMatch(e, f.titre, '', f.format, formId);
     ops.push(put('Matchs', m)); commit(ops);
     go('compo', { mid: m.id }, { replace: true });
   } else { commit(ops); go('event', { eid: e.id }, { replace: true }); }
 };
-function newMatch(e, adv, phase, format) {
-  const prev = lastCompo(e.id);
-  return { id: uid('M'), rencontre: e.id, ordre: matchesOf(e.id).length + 1, adversaire: adv, phase: phase || '', format: format || e.format || '8', statut: 'prevu', chrono: null, butsPour: 0, butsContre: 0, tab: null, compo: prev, creeLe: nowIso() };
+function newMatch(e, adv, phase, format, formation) {
+  const fmt = String(format || e.format || '8');
+  const formId = formationDef(fmt, formation || LS.get('lastForm_' + fmt, defaultFormation(fmt))).id;
+  const prev = lastCompo(e.id, fmt, formId);
+  return { id: uid('M'), rencontre: e.id, ordre: matchesOf(e.id).length + 1, adversaire: adv, phase: phase || '', format: fmt, statut: 'prevu', chrono: null, butsPour: 0, butsContre: 0, tab: null, compo: prev, creeLe: nowIso() };
 }
-function lastCompo(eid) {
+function lastCompo(eid, targetFmt, targetForm) {
   const ids = new Set(((curSeason() || {}).effectif) || []);
   let list = eid ? matchesOf(eid).filter(m => m.compo).reverse() : [];
   if (!list.length) list = rows('Matchs').filter(m => m.compo && (m.compo.joueurs || []).length).sort((a, b) => String(b.creeLe).localeCompare(String(a.creeLe)));
-  const c = list[0] && list[0].compo;
-  if (!c) return { joueurs: [], places: {} };
-  const places = {}; Object.keys(c.places || {}).forEach(k => { if (ids.has(c.places[k])) places[k] = c.places[k]; });
-  return { joueurs: (c.joueurs || []).filter(x => ids.has(x)), places };
+  const srcM = list[0], c = srcM && srcM.compo;
+  const fmt = String(targetFmt || (srcM && srcM.format) || '8');
+  const formId = formationDef(fmt, targetForm || (c && c.formation)).id;
+  if (!c) return { joueurs: [], places: {}, formation: formId };
+  let places = {};
+  Object.keys(c.places || {}).forEach(k => { if (ids.has(c.places[k])) places[k] = c.places[k]; });
+  if (srcM && String(srcM.format || fmt) === fmt) {
+    const srcForm = formationDef(fmt, c.formation).id;
+    if (srcForm !== formId) places = remapPlacesToFormation(places, fmt, srcForm, formId);
+  } else if (srcM && String(srcM.format || fmt) !== fmt) {
+    places = {};
+  }
+  return { joueurs: (c.joueurs || []).filter(x => ids.has(x)), places, formation: formId };
 }
 
 /* ---------- plateau / tournoi ---------- */
@@ -600,41 +623,70 @@ function readPhase(id) {
   if (p === 'Match de classement' && num(g)) p += ' · ' + num(g);
   return p;
 }
+function bindSheetFormPicker(fmtSel, formWrap, descEl, initFmt, initForm) {
+  let curFmt = String(initFmt || '8');
+  let curForm = formationDef(curFmt, initForm).id;
+  const paint = () => {
+    const list = formationsFor(curFmt), def = formationDef(curFmt, curForm);
+    curForm = def.id;
+    formWrap.innerHTML = list.map(x => '<button type="button" class="chip' + (x.id === curForm ? ' on' : '') + '" data-f="' + esc(x.id) + '">' + esc(x.label) + '</button>').join('');
+    if (descEl) descEl.textContent = def.desc;
+    $$('.chip', formWrap).forEach(b => b.onclick = () => { curForm = b.dataset.f; paint(); });
+  };
+  $$('.chip', fmtSel).forEach(b => b.onclick = () => {
+    $$('.chip', fmtSel).forEach(x => x.classList.remove('on')); b.classList.add('on');
+    curFmt = b.dataset.k;
+    curForm = formationDef(curFmt, LS.get('lastForm_' + curFmt, defaultFormation(curFmt))).id;
+    paint();
+  });
+  paint();
+  return () => ({ fmt: curFmt, form: curForm });
+}
 function matchSheet(e, stayPool) {
   const last = matchesOf(e.id).slice(-1)[0];
+  const initFmt = String(last ? last.format : e.format || '8');
+  const initForm = last ? formationOf(last) : LS.get('lastForm_' + initFmt, defaultFormation(initFmt));
   const ph = e.type === 'tournoi' ? (stayPool ? 'Poule' : nextPhase(e)) : '';
   const grp = ph === 'Poule' && last && last.phase && last.phase.includes(' · ') ? last.phase.split(' · ')[1] : '';
   let h = '<h2>Nouveau match</h2><div class="field"><label for="amAdv">Adversaire</label><input id="amAdv" class="inp" autocomplete="off" placeholder="ex. AS Colline"></div>';
   if (e.type === 'tournoi') h += phaseFields(e, ph, grp, 'am');
-  h += '<div class="field"><span class="flab">Format</span><div class="chips" id="amFmt">' + ['5', '8', '11'].map(x => '<button type="button" class="chip' + (x === String(last ? last.format : e.format) ? ' on' : '') + '" data-k="' + x + '">à ' + x + '</button>').join('') + '</div></div>';
+  h += '<div class="field"><span class="flab">Format</span><div class="chips" id="amFmt">' + ['5', '8', '11'].map(x => '<button type="button" class="chip' + (x === initFmt ? ' on' : '') + '" data-k="' + x + '">à ' + x + '</button>').join('') + '</div></div>';
+  h += '<div class="field"><span class="flab">📐 Formation</span><div class="chips" id="amForm"></div><p class="mu" id="amFormDesc" style="margin-top:2px"></p></div>';
   h += '<div class="row"><button type="button" class="btn2" data-a="sheetClose">Annuler</button><button type="button" class="btn" id="amOk">Choisir les joueurs</button></div>';
   openSheet(h);
-  $$('#amFmt .chip').forEach(b => b.onclick = () => { $$('#amFmt .chip').forEach(x => x.classList.remove('on')); b.classList.add('on'); });
+  const getFmtForm = bindSheetFormPicker($('#amFmt'), $('#amForm'), $('#amFormDesc'), initFmt, initForm);
   $('#amOk').onclick = () => {
     const adv = $('#amAdv').value.trim(); if (!adv) { toast('Indique l\'adversaire.'); return; }
     const p = e.type === 'tournoi' ? readPhase('am') : '';
-    const fmt = $('#amFmt .chip.on') ? $('#amFmt .chip.on').dataset.k : e.format;
-    const m = newMatch(e, adv, p, fmt);
+    const { fmt, form } = getFmtForm();
+    LS.set('lastForm_' + fmt, form);
+    const m = newMatch(e, adv, p, fmt, form);
     commit([put('Matchs', m)]);
     $('#sheet').hidden = true; go('compo', { mid: m.id });
   };
 }
 ACT.sheetClose = () => closeSheet();
-/* V2.1 : modifier n'importe quel match (adversaire, phase, format ; date et lieu pour un amical) */
+/* V2.1 / V5.5 : modifier n'importe quel match (adversaire, phase, format, formation ; date et lieu pour un amical) */
 ACT.editMatch = () => {
   const m = DB.Matchs[cur().p.mid]; if (!m) return; const e = DB.Rencontres[m.rencontre] || {};
+  const initFmt = String(m.format || e.format || '8'), initForm = formationOf(m);
   const ph = phaseBase(m.phase), grp = String(m.phase || '').includes(' · ') ? m.phase.split(' · ')[1] : '';   // groupe (poule) ou place (classement)
   let h = '<h2>Modifier le match</h2><div class="field"><label for="emAdv">Équipe adverse</label><input id="emAdv" class="inp" autocomplete="off" value="' + esc(m.adversaire) + '"></div>';
   if (e.type === 'tournoi') h += phaseFields(e, ph, grp, 'em');
-  h += '<div class="field"><span class="flab">Format</span><div class="chips" id="emFmt">' + ['5', '8', '11'].map(x => '<button type="button" class="chip' + (x === String(m.format || e.format) ? ' on' : '') + '" data-k="' + x + '">à ' + x + '</button>').join('') + '</div></div>';
+  h += '<div class="field"><span class="flab">Format</span><div class="chips" id="emFmt">' + ['5', '8', '11'].map(x => '<button type="button" class="chip' + (x === initFmt ? ' on' : '') + '" data-k="' + x + '">à ' + x + '</button>').join('') + '</div></div>';
+  h += '<div class="field"><span class="flab">📐 Formation</span><div class="chips" id="emForm"></div><p class="mu" id="emFormDesc" style="margin-top:2px"></p></div>';
   if (e.type === 'amical') h += '<div class="row"><div class="field" style="flex:1"><label for="emD">Date</label><input id="emD" type="date" class="inp" value="' + esc(e.date) + '"></div><div class="field" style="flex:1"><label for="emH">Heure</label><input id="emH" type="time" class="inp" value="' + esc(e.heure) + '"></div></div>' +
     '<div class="field"><label for="emL">Lieu</label><select id="emL" class="inp">' + Object.keys(LIEU_LBL).map(k => '<option value="' + k + '"' + (k === e.lieu ? ' selected' : '') + '>' + LIEU_LBL[k] + '</option>').join('') + '</select></div>';
   h += '<div class="row"><button type="button" class="btn2" data-a="sheetClose">Annuler</button><button type="button" class="btn" id="emOk">Enregistrer</button></div>';
   openSheet(h);
-  $$('#emFmt .chip').forEach(b => b.onclick = () => { $$('#emFmt .chip').forEach(x => x.classList.remove('on')); b.classList.add('on'); });
+  const getFmtForm = bindSheetFormPicker($('#emFmt'), $('#emForm'), $('#emFormDesc'), initFmt, initForm);
   $('#emOk').onclick = () => {
     const adv = $('#emAdv').value.trim(); if (!adv) return toast('Indique l\'équipe adverse.');
-    const row = { id: m.id, adversaire: adv, format: $('#emFmt .chip.on') ? $('#emFmt .chip.on').dataset.k : m.format };
+    const { fmt, form } = getFmtForm();
+    const c = compoOf(m);
+    if (fmt !== initFmt) { c.places = {}; c.formation = form; }
+    else if (form !== initForm) { c.places = remapPlacesToFormation(c.places, fmt, initForm, form); c.formation = form; }
+    const row = { id: m.id, adversaire: adv, format: fmt, compo: c };
     if (e.type === 'tournoi') row.phase = readPhase('em');
     const ops = [put('Matchs', row)];
     if (e.type === 'amical' && e.id) ops.push(put('Rencontres', { id: e.id, titre: adv, date: $('#emD').value, heure: $('#emH').value, lieu: $('#emL').value }));
@@ -723,12 +775,11 @@ function orgaSheet() {
   };
 }
 
-/* ---------- composition (V4 : mini-cartes FUT, décors saisonniers, Annuler/Rétablir, partage PNG) ---------- */
-const FORM = {
-  '5': [['GB', 50, 88], ['DEF', 50, 67], ['MIL', 21, 46], ['MIL', 79, 46], ['ATT', 50, 22]],
-  '8': [['GB', 50, 89], ['DEF', 20, 66], ['DEF', 50, 66], ['DEF', 80, 66], ['MIL', 19, 43], ['MIL', 50, 44], ['MIL', 81, 43], ['ATT', 50, 19]],
-  '11': [['GB', 50, 90], ['DEF', 14, 71], ['DEF', 38, 74], ['DEF', 62, 74], ['DEF', 86, 71], ['MIL', 14, 48], ['MIL', 38, 51], ['MIL', 62, 51], ['MIL', 86, 48], ['ATT', 35, 22], ['ATT', 65, 22]]
-};
+/* ---------- composition (V4 / V5.5 : formations tactiques, mini-cartes FUT, décors saisonniers, Annuler/Rétablir, partage PNG) ---------- */
+function slotsOf(m, customCompo) {
+  const fmt = String((m && m.format) || '8');
+  return formationDef(fmt, formationOf(m, customCompo)).slots;
+}
 let CSEL = null; // joueur sélectionné dans la composition {pid, slot}
 const compoMode = () => LS.get('compoMode', 'cards') === 'tokens' ? 'tokens' : 'cards';
 const PITCH_SVG = (() => {
@@ -741,7 +792,7 @@ const PITCH_SVG = (() => {
   return '<svg class="lines" viewBox="0 0 350 450" preserveAspectRatio="none" aria-hidden="true">' + s + '</svg>';
 })();
 function pitchHtml(m, interactive, customCompo) {
-  const c = customCompo || m.compo || { joueurs: [], places: {} }, fmt = String(m.format || '8'), F = FORM[fmt] || FORM['8'];
+  const c = customCompo || m.compo || { joueurs: [], places: {} }, fmt = String(m.format || '8'), F = slotsOf(m, c);
   const cards = compoMode() === 'cards';
   const sc = fmt === '5' ? .19 : fmt === '11' ? .12 : .155;
   const sk = SEASON && (SEASON.k === 'halloween' || SEASON.k === 'noel' || SEASON.k === 'nouvelan') ? SEASON.k : '';
@@ -808,9 +859,11 @@ function compoChangesListHtml(m) {
   if (hist.length <= 1) return '';
   const items = [];
   for (let i = 1; i < hist.length; i++) {
-    const h = hist[i], evs = Array.isArray(h.evs) ? h.evs : diffCompoEvents(hist[i - 1].places, h.places, m.format);
+    const h = hist[i], prev = hist[i - 1];
+    const evs = Array.isArray(h.evs) ? h.evs : diffCompoEvents(prev.places, h.places, m.format, prev.formation, h.formation);
     evs.forEach(ev => {
-      if (ev.kind === 'gk') items.push('<span class="ch-chip"><b>' + num(h.min) + '\'</b> 🧤 ' + (ev.out ? esc(pname(ev.out)) + ' ➔ ' : '') + esc(pname(ev.in)) + '</span>');
+      if (ev.kind === 'form') items.push('<span class="ch-chip cs"><b>' + num(h.min) + '\'</b> 📐 ' + esc(ev.from) + ' ➔ ' + esc(ev.to) + '</span>');
+      else if (ev.kind === 'gk') items.push('<span class="ch-chip"><b>' + num(h.min) + '\'</b> 🧤 ' + (ev.out ? esc(pname(ev.out)) + ' ➔ ' : '') + esc(pname(ev.in)) + '</span>');
       else if (ev.kind === 'sub') items.push('<span class="ch-chip"><b>' + num(h.min) + '\'</b> 🔄 ' + (ev.in ? '▲ ' + esc(pname(ev.in)) : '') + (ev.in && ev.out ? ' · ' : '') + (ev.out ? '▼ ' + esc(pname(ev.out)) : '') + '</span>');
       else if (ev.kind === 'pos') items.push('<span class="ch-chip"><b>' + num(h.min) + '\'</b> 🔁 ' + esc(pname(ev.pid)) + ' → ' + esc(posteLbl(ev.to)) + '</span>');
     });
@@ -829,23 +882,27 @@ SCREENS.compo = p => {
   const e = DB.Rencontres[m.rencontre] || {};
   const liveM = isLiveDraft(m);
   const c = activeCompoOf(m);
+  const fmt = String(m.format || e.format || '8');
+  const curFormId = formationOf(m, c), curFormDef = formationDef(fmt, curFormId);
   const placed = new Set(Object.values(c.places || {}));
   const bench = (c.joueurs || []).filter(x => !placed.has(x) && player(x));
   const R = roster(), u = compoUndoFor(m.id), cards = compoMode() === 'cards';
-  const pendEvs = liveM ? diffCompoEvents((m.compo && m.compo.places) || {}, c.places, m.format) : [];
+  const pendEvs = liveM ? diffCompoEvents((m.compo && m.compo.places) || {}, c.places, fmt, formationOf(m), curFormId) : [];
   let h = topBar(liveM ? 'Compo en direct' : 'Composition', TYPE_LBL[e.type] + ' · vs ' + (m.adversaire || ''), { back: true });
   h += '<div class="main">';
   if (liveM) {
     const gkId = c.places[0];
     h += '<div class="card lc-bar"><div class="row" style="justify-content:space-between"><span class="live-pill"><span class="dot pulse"></span>En direct · <span id="compoClk">' + curMinute(m) + '\'</span></span><span class="mu">🧤 Gardien : <b style="color:var(--tx)">' + esc(gkId ? pname(gkId) : 'Non défini') + '</b></span></div>' +
       (pendEvs.length ? '<div class="chips">' + pendEvs.map(ev => {
+        if (ev.kind === 'form') return '<span class="ch-chip cs">📐 ' + esc(ev.from) + ' ➔ ' + esc(ev.to) + '</span>';
         if (ev.kind === 'gk') return '<span class="ch-chip cs">🧤 ' + (ev.out ? esc(pname(ev.out)) + ' ➔ ' : '') + esc(pname(ev.in)) + '</span>';
         if (ev.kind === 'sub') return '<span class="ch-chip">🔄 ' + (ev.in ? '▲ ' + esc(pname(ev.in)) : '') + (ev.in && ev.out ? ' / ' : '') + (ev.out ? '▼ ' + esc(pname(ev.out)) : '') + '</span>';
         return '<span class="ch-chip">🔁 ' + esc(pname(ev.pid)) + ' → ' + esc(posteLbl(ev.to)) + '</span>';
-      }).join('') + '</div>' : '<p class="mu">Glisse un remplaçant sur le terrain ou échange deux postes, puis valide.</p>') + '</div>';
+      }).join('') + '</div>' : '<p class="mu">Change de formation, glisse un remplaçant ou échange deux postes, puis valide.</p>') + '</div>';
   }
   if (!liveM) h += '<div class="hbar"><button type="button" data-a="cUndo"' + (u.canUndo ? '' : ' disabled') + '>' + ICON.undo + 'Annuler</button><button type="button" data-a="cRedo"' + (u.canRedo ? '' : ' disabled') + '>' + ICON.redo + 'Rétablir</button></div>';
-  h += '<div class="row">' + (!liveM ? ['5', '8', '11'].map(x => '<button type="button" class="chip' + (String(m.format) === x ? ' on' : '') + '" data-a="cFmt" data-k="' + x + '">à ' + x + '</button>').join('') : '<span class="badge" style="background:var(--s2);color:var(--tx)">Format à ' + esc(m.format || 5) + '</span>') + '<span class="mu" style="flex:1;text-align:right">' + placed.size + ' sur le terrain<br>' + bench.length + ' sur le banc</span></div>';
+  h += '<div class="row">' + (!liveM ? ['5', '8', '11'].map(x => '<button type="button" class="chip' + (fmt === x ? ' on' : '') + '" data-a="cFmt" data-k="' + x + '">à ' + x + '</button>').join('') : '<span class="badge" style="background:var(--s2);color:var(--tx)">Format à ' + esc(fmt) + '</span>') + '<span class="mu" style="flex:1;text-align:right">' + placed.size + ' sur le terrain<br>' + bench.length + ' sur le banc</span></div>';
+  h += '<div class="field" style="gap:6px"><span class="flab">📐 Formation · ' + esc(curFormDef.desc) + '</span><div class="chips">' + formationsFor(fmt).map(f => '<button type="button" class="chip' + (f.id === curFormId ? ' on' : '') + '" data-a="cForm" data-k="' + esc(f.id) + '">' + esc(f.label) + '</button>').join('') + '</div></div>';
   h += compoModeSeg();
   h += pitchHtml(m, true, c);
   h += '<p class="mu" style="text-align:center">' + (CSEL ? (CSEL.slot != null ? 'Touche une autre place pour échanger, ou ' : 'Touche une place sur le terrain pour faire entrer ' + esc(pname(CSEL.pid)) + '.') : 'Fais glisser un joueur sur le terrain pour le placer ou l\'échanger (ou touche-le puis touche une place).') + '</p>';
@@ -873,18 +930,20 @@ SCREENS.compo = p => {
 function saveCompo(m, c) { commit([put('Matchs', { id: m.id, compo: c })]); }
 function compoOf(m) {
   const c = m.compo || {};
-  const o = { joueurs: (c.joueurs || []).slice(), places: Object.assign({}, c.places || {}) };
+  const o = { joueurs: (c.joueurs || []).slice(), places: Object.assign({}, c.places || {}), formation: formationOf(m, c) };
   if (Array.isArray(c.hist)) o.hist = c.hist.map(h => Object.assign({}, h, { places: Object.assign({}, h.places || {}), evs: Array.isArray(h.evs) ? h.evs.slice() : undefined }));
   return o;
 }
 function commitLiveCompoChange(m, nextCompo) {
   const prevPlaces = Object.assign({}, (m.compo && m.compo.places) || {});
   const nextPlaces = Object.assign({}, nextCompo.places || {});
-  const evs = diffCompoEvents(prevPlaces, nextPlaces, m.format);
+  const prevForm = formationOf(m), nextForm = formationOf(m, nextCompo);
+  const evs = diffCompoEvents(prevPlaces, nextPlaces, m.format, prevForm, nextForm);
   if (!evs.length) return false;
   const min = curMinute(m);
-  const hist = Array.isArray(nextCompo.hist) && nextCompo.hist.length ? nextCompo.hist.slice() : [{ min: 0, places: prevPlaces }];
-  hist.push({ min, places: nextPlaces, evs });
+  const hist = Array.isArray(nextCompo.hist) && nextCompo.hist.length ? nextCompo.hist.slice() : [{ min: 0, formation: prevForm, places: prevPlaces }];
+  hist.push({ min, formation: nextForm, places: nextPlaces, evs });
+  nextCompo.formation = nextForm;
   nextCompo.hist = hist;
   commit([put('Matchs', { id: m.id, compo: nextCompo })]);
   evs.forEach(ev => {
@@ -906,7 +965,19 @@ ACT.cRedo = () => { const m = DB.Matchs[cur().p.mid]; if (m && compoUndoFor(m.id
 ACT.cFmt = (el, d) => {
   const m = DB.Matchs[cur().p.mid]; if (!m || String(m.format) === d.k) return;
   compoUndoFor(m.id).record();
-  const c = activeCompoOf(m); c.places = {}; CSEL = null; commit([put('Matchs', { id: m.id, format: d.k, compo: c })]); render();
+  const c = activeCompoOf(m); c.places = {}; c.formation = formationDef(d.k, LS.get('lastForm_' + d.k, defaultFormation(d.k))).id;
+  CSEL = null; commit([put('Matchs', { id: m.id, format: d.k, compo: c })]); render();
+};
+ACT.cForm = (el, d) => {
+  const m = DB.Matchs[cur().p.mid]; if (!m) return;
+  const fmt = String(m.format || '8'), c = activeCompoOf(m);
+  const oldForm = formationOf(m, c), newForm = formationDef(fmt, d.k).id;
+  if (oldForm === newForm) return;
+  if (!isLiveDraft(m)) compoUndoFor(m.id).record();
+  c.places = remapPlacesToFormation(c.places, fmt, oldForm, newForm);
+  c.formation = newForm;
+  if (!isLiveDraft(m)) LS.set('lastForm_' + fmt, newForm);
+  CSEL = null; saveActiveCompo(m, c); render();
 };
 ACT.cToggle = (el, d) => {
   const m = DB.Matchs[cur().p.mid]; if (!m) return;
@@ -916,7 +987,7 @@ ACT.cToggle = (el, d) => {
   else {
     c.joueurs.push(d.id);
     if (!isLiveDraft(m)) {
-      const F = FORM[m.format] || FORM['8'], pl = player(d.id) || {};
+      const F = slotsOf(m, c), pl = player(d.id) || {};
       const free = F.findIndex((s, i) => !c.places[i] && s[0] === pl.poste);
       if (free >= 0) c.places[free] = d.id;
     }
@@ -1002,7 +1073,8 @@ ACT.kickoff = () => {
   if (!(m.compo && m.compo.joueurs && m.compo.joueurs.length)) toast('Aucun joueur convoqué : les stats individuelles ne compteront pas.');
   CSEL = null; LIVE_DRAFT = { mid: '', compo: null };
   const c0 = compoOf(m);
-  c0.hist = [{ min: 0, places: Object.assign({}, c0.places || {}) }];
+  c0.formation = formationOf(m, c0);
+  c0.hist = [{ min: 0, formation: c0.formation, places: Object.assign({}, c0.places || {}) }];
   commit([put('Matchs', { id: m.id, statut: 'en_cours', compo: c0, chrono: { start: Date.now(), off: 0, paused: null } })]);
   go('live', { mid: m.id }, { replace: true });
   if (typeof fxKickoff === 'function') fxKickoff(DB.Matchs[m.id] || m);
@@ -1010,7 +1082,7 @@ ACT.kickoff = () => {
 ACT.shareCompo = (el, d) => {
   const m = DB.Matchs[d.id]; if (!m) return;
   const e = DB.Rencontres[m.rencontre] || {}, S = DB.Saisons[e.saison] || curSeason() || {};
-  const c = m.compo || { joueurs: [], places: {} }, fmt = String(m.format || e.format || '8'), F = FORM[fmt] || FORM['8'];
+  const c = m.compo || { joueurs: [], places: {} }, fmt = String(m.format || e.format || '8'), formId = formationOf(m, c), F = formationDef(fmt, formId).slots;
   const placed = new Set(Object.values(c.places || {}));
   const bench = (c.joueurs || []).filter(x => !placed.has(x) && player(x)).map(pname);
   const mkCard = pid => { const cv = document.createElement('canvas'); try { PFT_CARDS.drawCard(cv, cardData(pid, false), .75); } catch (er) {} return cv; };
@@ -1024,10 +1096,11 @@ ACT.shareCompo = (el, d) => {
     date: [fdate(e.date, true), e.heure].filter(Boolean).join(' · '),
     lieu: LIEU_LBL[e.lieu] || '',
     format: fmt,
+    formation: formId,
     season: SEASON ? SEASON.k : '',
     slots, bench
   });
-  const txt = '👕 Composition ' + [S.club, S.categorie].filter(Boolean).join(' ') + ' vs ' + (m.adversaire || e.titre || '') + (e.date ? ' (' + fdate(e.date, true) + ')' : '');
+  const txt = '👕 Composition (' + formId + ') ' + [S.club, S.categorie].filter(Boolean).join(' ') + ' vs ' + (m.adversaire || e.titre || '') + (e.date ? ' (' + fdate(e.date, true) + ')' : '');
   shareCanvas(cv, 'compo-' + String(m.adversaire || 'match').replace(/[^a-z0-9]+/gi, '-').toLowerCase(), txt, 'Composition');
 };
 
@@ -1167,8 +1240,9 @@ SCREENS.live = p => {
   if (!done) {
     const mc = m.compo || { joueurs: [], places: {} }, plN = Object.values(mc.places || {}).filter(Boolean).length;
     const bnN = Math.max(0, (mc.joueurs || []).filter(player).length - plN), gkId = (mc.places || {})[0];
-    h += '<div class="card lc-bar"><div class="row" style="justify-content:space-between;font-size:13px"><span>🧤 Gardien : <b>' + esc(gkId ? pname(gkId) : 'Non défini') + '</b></span><span class="mu">' + plN + ' terrain · ' + bnN + ' banc</span></div>' +
-      '<div class="row" style="gap:8px"><button type="button" class="btn2" style="flex:1.4;min-height:42px;font-size:14px" data-a="liveCompoOpen">🔄 Compo &amp; remplaçants</button>' +
+    const fId = formationOf(m);
+    h += '<div class="card lc-bar"><div class="row" style="justify-content:space-between;font-size:13px"><span>🧤 Gardien : <b>' + esc(gkId ? pname(gkId) : 'Non défini') + '</b> · <b style="color:var(--c2)">' + esc(fId) + '</b></span><span class="mu">' + plN + ' terrain · ' + bnN + ' banc</span></div>' +
+      '<div class="row" style="gap:8px"><button type="button" class="btn2" style="flex:1.4;min-height:42px;font-size:14px" data-a="liveCompoOpen">🔄 Compo &amp; schéma</button>' +
       '<button type="button" class="btn2" style="flex:1;min-height:42px;font-size:14px" data-a="liveGkQuick">🧤 Changer GB</button></div></div>';
   }
   if (!done && cfg.n === 2 && c.half === 1 && !c.mt) h += '<button type="button" class="' + (over ? 'btn' : 'btn2') + '" data-a="lHalf">Siffler la mi-temps</button>';
@@ -1252,7 +1326,7 @@ ACT.lEdit = (el, d) => {
   goalSheet();
 };
 function matchPlayers(m) {
-  const c = m.compo || {}, F = FORM[m.format] || FORM['8'];
+  const c = m.compo || {}, F = slotsOf(m);
   const placed = F.map((s, i) => (c.places || {})[i]).filter(Boolean);
   const all = placed.concat((c.joueurs || []).filter(x => !placed.includes(x))).filter(x => player(x));
   return all.length ? all : roster().map(p => p.id);
@@ -1459,7 +1533,7 @@ SCREENS.livescore = p => {
   const progPct = done ? 100 : Math.min(100, Math.round((beforeMs + el) / (totalMin * 60000) * 100));
   const tabTxt = m.tab && m.tab.nous != null ? ' · TAB ' + m.tab.nous + '–' + m.tab.eux : '';
   const per = livePeriodTxt(m, cfg, c);
-  h += '<div class="ls-hero"><div class="ls-top"><span>' + esc([m.phase ? phLabel(m.phase) : TYPE_LBL[e.type], 'à ' + fmt].filter(Boolean).join(' · ')) + '</span>' +
+  h += '<div class="ls-hero"><div class="ls-top"><span>' + esc([m.phase ? phLabel(m.phase) : TYPE_LBL[e.type], 'à ' + fmt, formationOf(m)].filter(Boolean).join(' · ')) + '</span>' +
     '<span class="ls-clk-pill">' + (done ? 'SCORE FINAL' + esc(tabTxt) : '<span id="lsClock">' + (c.mt ? 'MI-TEMPS' : fmtClock(el)) + '</span>' + (c.mt ? '' : ' · ' + esc(per))) + '</span></div>';
   h += '<div class="live-score-row"><div class="side">' + clubBadge(46) + '<span>' + esc(S.abrev || 'NOUS') + '</span></div>' +
     '<div class="sc' + (pop ? ' ls-pop' : '') + '">' + sp + ' – ' + sc + '</div>' +
@@ -1537,8 +1611,8 @@ SCREENS.livescore = p => {
         ks.map(id => '<div class="tr"' + (id === kid ? ' style="background:var(--s2);border-radius:10px;margin:0 -8px;padding:0 8px"' : '') + '><span style="flex:1;font-weight:' + (id === kid ? 800 : 600) + (id === kid ? ';color:var(--c2)' : '') + '">' + esc(pname(id)) + '</span><span class="c">' + cnt[id].b + '</span><span class="c">' + cnt[id].pd + '</span><span class="c s-gold" style="color:var(--c2)">' + (cnt[id].b + cnt[id].pd) + '</span></div>').join('') + '</div>'
         : '<p class="mu">Aucun buteur pour l\'instant.</p>') + '</div>';
   } else if (t === 'compo') {
-    const curGk = (m.compo && m.compo.places && m.compo.places[0]) || '';
-    if (curGk && !done) h += '<div class="card" style="flex-direction:row;align-items:center;justify-content:space-between;padding:10px 14px"><span style="font-weight:700">🧤 Gardien actuel</span><b style="color:var(--c2)">' + esc(pname(curGk)) + '</b></div>';
+    const curGk = (m.compo && m.compo.places && m.compo.places[0]) || '', curF = formationOf(m);
+    h += '<div class="card" style="flex-direction:row;align-items:center;justify-content:space-between;padding:10px 14px"><span style="font-weight:700">📐 Formation : <b style="color:var(--c2)">' + esc(curF) + '</b></span>' + (curGk && !done ? '<span style="font-weight:700">🧤 ' + esc(pname(curGk)) + '</span>' : '<span class="mu">à ' + esc(fmt) + '</span>') + '</div>';
     h += compoModeSeg();
     h += pitchHtml(m, false);
     const cp = m.compo || {}, placed = new Set(Object.values(cp.places || {}));
@@ -1624,6 +1698,7 @@ SCREENS.match = p => {
     }
     if (done && typeof redacSectionHtml === 'function') h += redacSectionHtml(e, m);
   } else if (t === 'compo') {
+    h += '<div class="card" style="flex-direction:row;align-items:center;justify-content:space-between;padding:10px 14px"><span style="font-weight:700">📐 Formation</span><b style="color:var(--c2)">' + esc(formationOf(m)) + ' · à ' + esc(fmt || 8) + '</b></div>';
     h += compoModeSeg();
     h += pitchHtml(m, false);
     const c = m.compo || {}, placed = new Set(Object.values(c.places || {}));

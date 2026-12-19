@@ -1518,9 +1518,12 @@ function recapData(e, mid) {
     const best = Object.keys(line).filter(k => player(k)).sort((a, b) => (line[b].b + line[b].pd) - (line[a].b + line[a].pd) || line[b].b - line[a].b)[0];
     if (best) { const c = smallCard(best); R.best = { name: pname(best), b: line[best].b, pd: line[best].pd, card: c.cv, _k: c.k, me: best === pid }; }
   }
-  /* Compo sur le terrain : postes où chaque joueur a passé le plus de minutes cumulées */
-  R.pitchPlayers = computePitchPlayers(ms, e, ids, line, smallCard, officialButeur ? pid : '');
-  R.hasRotations = ms.some(m => Array.isArray(m.compo && m.compo.hist) && m.compo.hist.length > 1) || (R.pitchPlayers.length > (num(ms[0].format || e.format) || 5));
+  /* Compo sur le terrain : formation la plus utilisée en temps cumulé + postes les plus joués */
+  const dom = dominantFormationOf(ms, e);
+  R.formation = dom.formation;
+  R.formationFmt = dom.format;
+  R.pitchPlayers = computePitchPlayers(ms, e, ids, line, smallCard, officialButeur ? pid : '', dom);
+  R.hasRotations = ms.some(m => Array.isArray(m.compo && m.compo.hist) && m.compo.hist.length > 1) || (R.pitchPlayers.length > dom.def.slots.length);
 
   /* V5.4 : La Rédac (petit mot positif pour chaque joueur) */
   if (typeof buildHighlightsAndRedac === 'function') {
@@ -1623,81 +1626,130 @@ function recapData(e, mid) {
   }
   return R;
 }
-function computePitchPlayers(ms, e, ids, line, smallCard, starPid) {
+function computePitchPlayers(ms, e, ids, line, smallCard, starPid, dom) {
   if (!ids || !ids.length) return [];
-  const fmt = String((ms[0] && ms[0].format) || e.format || '5');
-  const mins = {}, sideSum = {}, sideCnt = {}, totalMin = {};
-  ids.forEach(k => { mins[k] = { GB: 0, DEF: 0, MIL: 0, ATT: 0 }; sideSum[k] = { GB: 0, DEF: 0, MIL: 0, ATT: 0 }; sideCnt[k] = { GB: 0, DEF: 0, MIL: 0, ATT: 0 }; totalMin[k] = 0; });
+  dom = dom || dominantFormationOf(ms, e);
+  const fDef = dom.def, slots = fDef.slots, nSlots = slots.length;
+  const roleMins = {}, slotMins = {}, totalMin = {};
+  ids.forEach(k => {
+    roleMins[k] = { GB: 0, DEF: 0, MIL: 0, ATT: 0 };
+    slotMins[k] = new Array(nSlots).fill(0);
+    totalMin[k] = 0;
+  });
   ms.forEach(m => {
-    const f = String(m.format || e.format || '5'), slots = FORM_SLOTS[f] || FORM_SLOTS['5'];
+    const f = String(m.format || e.format || dom.format || '5');
     const hist = compoHistOf(m), dur = matchDurationMin(m);
     for (let i = 0; i < hist.length; i++) {
       const t0 = num(hist[i].min);
       const t1 = i + 1 < hist.length ? Math.max(t0, num(hist[i + 1].min)) : Math.max(t0, dur);
       const dt = Math.max(1, t1 - t0), pl = hist[i].places || {};
+      const fId = formationDef(f, hist[i].formation).id;
+      const curSlots = formSlotsOf(f, fId);
+      const sameDom = (f === dom.format && fId === dom.formation);
       Object.keys(pl).forEach(sIdx => {
-        const k = pl[sIdx]; if (!k || !mins[k]) return;
-        const idx = +sIdx, role = slots[idx] || (player(k) && player(k).poste) || 'MIL';
-        if (mins[k][role] == null) return;
-        mins[k][role] += dt; sideSum[k][role] += idx; sideCnt[k][role]++; totalMin[k] += dt;
+        const k = pl[sIdx]; if (!k || !roleMins[k]) return;
+        const idx = +sIdx, role = curSlots[idx] || (player(k) && player(k).poste) || 'MIL';
+        if (roleMins[k][role] != null) roleMins[k][role] += dt;
+        if (sameDom && idx >= 0 && idx < nSlots) slotMins[k][idx] += dt;
+        totalMin[k] += dt;
       });
     }
   });
-  const roles = ['GB', 'DEF', 'MIL', 'ATT'];
-  const assigned = {};
-  ids.forEach(k => {
-    const m = mins[k], defRole = (player(k) && player(k).poste) || 'MIL';
-    let best = defRole, bestM = -1;
-    roles.forEach(r => { if (m[r] > bestM || (m[r] === bestM && r === defRole)) { best = r; bestM = m[r]; } });
-    assigned[k] = bestM > 0 ? best : defRole;
-  });
-  /* Au plus 1 gardien principal : si plusieurs GB, le plus utilisé garde les cages, les autres glissent sur leur 2e poste */
-  const gbs = ids.filter(k => assigned[k] === 'GB');
-  if (gbs.length > 1) {
-    gbs.sort((a, b) => mins[b].GB - mins[a].GB || ((player(b).poste === 'GB') - (player(a).poste === 'GB')));
-    gbs.slice(1).forEach(k => {
-      const alt = ['DEF', 'MIL', 'ATT'].sort((a, b) => mins[k][b] - mins[k][a])[0];
-      assigned[k] = mins[k][alt] > 0 ? alt : 'DEF';
-    });
-  }
-  const sortRole = (arr, r) => arr.slice().sort((a, b) => {
-    const sa = sideCnt[a][r] ? sideSum[a][r] / sideCnt[a][r] : 99;
-    const sb = sideCnt[b][r] ? sideSum[b][r] / sideCnt[b][r] : 99;
-    return (sa - sb) || (totalMin[b] - totalMin[a]) || (num(player(a).numero) - num(player(b).numero));
-  });
-  const att = sortRole(ids.filter(k => assigned[k] === 'ATT'), 'ATT');
-  const mil = sortRole(ids.filter(k => assigned[k] === 'MIL'), 'MIL');
-  const def = sortRole(ids.filter(k => assigned[k] === 'DEF'), 'DEF');
-  const gb = sortRole(ids.filter(k => assigned[k] === 'GB'), 'GB');
 
-  const lblFor = (role, idx, len) => {
-    if (role === 'GB') return '🧤 GB';
-    if (role === 'ATT') return (fmt === '5' && ids.length > 5 && len >= 2 && idx > 0) ? 'ATT / ROT' : 'ATT';
-    if (role === 'MIL') return len === 2 ? (idx === 0 ? 'MIL G' : 'MIL D') : len === 3 ? ['MIL G', 'MIL C', 'MIL D'][idx] : 'MIL';
-    if (role === 'DEF') return len === 2 ? (idx === 0 ? 'DEF G' : 'DEF D') : len === 3 ? ['DEF G', 'DEF C', 'DEF D'][idx] : 'DEF';
-    return role;
+  /* Attribution des joueurs aux postes exacts de la formation dominante */
+  const assigned = new Array(nSlots).fill(null);
+  const used = new Set();
+
+  /* 1. Gardien principal (slot 0) */
+  const gkCand = ids.slice().sort((a, b) =>
+    (roleMins[b].GB - roleMins[a].GB) ||
+    ((player(b).poste === 'GB') - (player(a).poste === 'GB')) ||
+    (totalMin[b] - totalMin[a])
+  )[0];
+  if (gkCand && (roleMins[gkCand].GB > 0 || (player(gkCand) && player(gkCand).poste === 'GB') || ids.length >= nSlots)) {
+    assigned[0] = gkCand; used.add(gkCand);
+  }
+
+  /* 2. Passe 1 : affinité exacte par emplacement dans la formation dominante */
+  const pairs = [];
+  for (let s = 1; s < nSlots; s++) {
+    ids.forEach(k => { if (!used.has(k) && slotMins[k][s] > 0) pairs.push({ s, k, m: slotMins[k][s] }); });
+  }
+  pairs.sort((a, b) => b.m - a.m || (totalMin[b.k] - totalMin[a.k]));
+  pairs.forEach(pr => {
+    if (!assigned[pr.s] && !used.has(pr.k)) { assigned[pr.s] = pr.k; used.add(pr.k); }
+  });
+
+  /* 3. Passe 2 : meilleure affinité par rôle (DEF / MIL / ATT) pour les emplacements encore libres */
+  for (let s = 1; s < nSlots; s++) {
+    if (assigned[s]) continue;
+    const r = slots[s][0];
+    const cand = ids.filter(k => !used.has(k)).sort((a, b) =>
+      (roleMins[b][r] - roleMins[a][r]) ||
+      ((player(b).poste === r) - (player(a).poste === r)) ||
+      (totalMin[b] - totalMin[a])
+    )[0];
+    if (cand) { assigned[s] = cand; used.add(cand); }
+  }
+
+  /* 4. Joueurs supplémentaires (remplaçants / rotations) intégrés dans la ligne de leur poste le plus joué */
+  const extras = ids.filter(k => !used.has(k)).sort((a, b) => totalMin[b] - totalMin[a]);
+  const bestFieldRole = k => {
+    const nat = (player(k) && player(k).poste) || 'MIL';
+    const r = ['ATT', 'MIL', 'DEF'].sort((a, b) => roleMins[k][b] - roleMins[k][a] || ((nat === b) - (nat === a)))[0];
+    if (roleMins[k][r] > 0) return r;
+    return nat === 'GB' ? 'DEF' : nat;
   };
-  const tagItems = (arr, role) => arr.map((k, idx) => ({ id: k, role, label: lblFor(role, idx, arr.length) }));
-  const attT = tagItems(att, 'ATT'), milT = tagItems(mil, 'MIL'), defT = tagItems(def, 'DEF'), gbT = tagItems(gb, 'GB');
 
+  /* 5. Construction des lignes tactiques fidèles à la formation dominante (de l'attaque vers le gardien) */
   let rows;
-  if (ids.length <= 6 && attT.length <= 2 && (milT.length + defT.length) <= 3 && gbT.length <= 1) {
-    let midRow;
-    if (milT.length === 2 && defT.length === 1) midRow = [milT[0], defT[0], milT[1]];
-    else midRow = milT.concat(defT);
-    rows = [attT, midRow, gbT].filter(r => r.length);
+  if (dom.format === '5' && dom.formation === '1-2-1') {
+    /* Losange 1-2-1 en 3 rangées aérées : ATT en haut, [MIL G · DEF · MIL D] au centre (DEF légèrement en retrait), GB en bas */
+    const attRow = assigned[4] ? [{ id: assigned[4], role: 'ATT', label: 'ATT', dy: 0 }] : [];
+    const midRow = [];
+    if (assigned[2]) midRow.push({ id: assigned[2], role: 'MIL', label: 'MIL G', dy: -2 });
+    if (assigned[1]) midRow.push({ id: assigned[1], role: 'DEF', label: 'DEF', dy: 3 });
+    if (assigned[3]) midRow.push({ id: assigned[3], role: 'MIL', label: 'MIL D', dy: -2 });
+    const gbRow = assigned[0] ? [{ id: assigned[0], role: 'GB', label: '🧤 GB', dy: 0 }] : [];
+    extras.forEach(k => {
+      const r = bestFieldRole(k);
+      if (r === 'ATT') attRow.push({ id: k, role: 'ATT', label: 'ATT / ROT', dy: 0 });
+      else midRow.push({ id: k, role: r, label: r + ' / ROT', dy: 0 });
+    });
+    rows = [attRow, midRow, gbRow].filter(r => r.length);
   } else {
-    rows = [attT, milT, defT, gbT].filter(r => r.length);
+    /* Groupement générique par bandes verticales de la formation (fonctionne pour 2-2, 3-3-1, 3-2-2, 2-3-2, 2-4-1, 4-3-3, 4-4-2, 4-2-3-1, 3-5-2, 3-4-3) */
+    const bands = [];
+    slots.forEach((sl, idx) => {
+      const pid = assigned[idx];
+      if (!pid) return;
+      const item = { id: pid, role: sl[0], label: sl[3] || sl[0], sx: sl[1], sy: sl[2], dy: 0 };
+      let band = bands.find(b => Math.abs(b.sy - sl[2]) <= 8);
+      if (!band) { band = { sy: sl[2], roles: new Set([sl[0]]), items: [] }; bands.push(band); }
+      band.roles.add(sl[0]);
+      band.items.push(item);
+    });
+    bands.sort((a, b) => a.sy - b.sy); // du haut (ATT) vers le bas (GB)
+    bands.forEach(b => b.items.sort((a, c) => a.sx - c.sx));
+    /* Insérer les remplaçants/rotations dans la bande correspondant à leur poste */
+    extras.forEach(k => {
+      const r = bestFieldRole(k);
+      let band = bands.find(b => b.roles.has(r) && !b.roles.has('GB'));
+      if (!band) band = bands.find(b => !b.roles.has('GB')) || bands[0];
+      if (band) band.items.push({ id: k, role: r, label: r + ' / ROT', sx: 99, sy: band.sy, dy: 0 });
+    });
+    rows = bands.map(b => b.items).filter(r => r.length);
   }
-  const ysByCount = { 1: [52], 2: [28, 75], 3: [19, 51, 83], 4: [14.5, 38.5, 62.5, 86] };
-  const ys = ysByCount[rows.length] || [14.5, 38.5, 62.5, 86];
-  const xsFor = n => n === 1 ? [50] : n === 2 ? [31, 69] : n === 3 ? [20, 50, 80] : n === 4 ? [15.5, 38.5, 61.5, 84.5] : Array.from({ length: n }, (_, i) => 12 + i * (76 / (n - 1)));
+
+  const ysByCount = { 1: [52], 2: [28, 75], 3: [19.5, 51, 83], 4: [14.5, 38.5, 62.5, 86], 5: [12, 31, 50, 69, 88] };
+  const ys = ysByCount[rows.length] || Array.from({ length: rows.length }, (_, i) => 12 + i * (76 / Math.max(1, rows.length - 1)));
+  const xsFor = n => n === 1 ? [50] : n === 2 ? [30, 70] : n === 3 ? [20, 50, 80] : n === 4 ? [15, 38.3, 61.7, 85] : Array.from({ length: n }, (_, i) => 12 + i * (76 / (n - 1)));
   const out = [];
   rows.forEach((row, ri) => {
     const xs = xsFor(row.length);
     row.forEach((it, ci) => {
       const c = smallCard(it.id), st = line[it.id] || { b: 0, pd: 0 };
-      out.push({ id: it.id, name: pname(it.id), poste: it.role, label: it.label, x: xs[ci], y: ys[ri], b: st.b, pd: st.pd, card: c.cv, _k: c.k, star: !!(starPid && it.id === starPid) });
+      out.push({ id: it.id, name: pname(it.id), poste: it.role, label: it.label, x: xs[ci], y: ys[ri] + (it.dy || 0), b: st.b, pd: st.pd, card: c.cv, _k: c.k, star: !!(starPid && it.id === starPid) });
     });
   });
   return out;
