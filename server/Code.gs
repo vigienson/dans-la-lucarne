@@ -13,7 +13,7 @@
 const CODE_ACCES = 'A_CHANGER';   // ← Thomas : remplace A_CHANGER par TON code administrateur (8 caractères minimum, garde-le pour toi)
 
 const APP = 'Dans la Lucarne';
-const VERSION_SCRIPT = '5.1.1';
+const VERSION_SCRIPT = '5.1.2';
 const DOSSIER_IMAGES = 'Dans la Lucarne - images';
 
 /* Onglets du Google Sheet et leurs colonnes (la 1re colonne est toujours l'identifiant) */
@@ -222,7 +222,7 @@ function sync_(ops, moi, dev) {
     });
     /* Préparer les notifications à envoyer (envoyées juste après libération du verrou pour ne pas ralentir les autres appels) */
     try { pushPlan = buildPushPlan_(ops, res, pre, T, moi, dev); } catch (e) { pushPlan = null; }
-    const out = { tables: exportPour_(readAll_(T), moi, T), results: res, version: VERSION_SCRIPT, serverTime: Date.now(), moi: moiPublic_(moi) };
+    out = { tables: exportPour_(readAll_(T), moi, T), results: res, version: VERSION_SCRIPT, serverTime: Date.now(), moi: moiPublic_(moi) };
     if (moi.role === 'admin') {
       out.sheetUrl = SpreadsheetApp.getActive().getUrl();
       out.pushStats = pushStats_(T);
