@@ -221,7 +221,8 @@
       x.fillText(tagR, lx + lw - 22, ly + 26.5);
     }
 
-    /* Placement des cartes FUT avec badges ⚽ / 👟 flottants sur le bord droit */
+    /* Placement des cartes FUT avec badges ⚽ / 👟 flottants sur le bord droit (agrandies quand Sans La Rédac) */
+    const bigMode = !R.showRedac;
     const rowYSet = new Set(ps.map(p => Math.round(p.y / 6)));
     const nRows = Math.max(1, rowYSet.size);
     const maxPerRow = ps.reduce((acc, p) => {
@@ -229,54 +230,61 @@
       return Math.max(acc, cnt);
     }, 1);
     const ratio = 534 / 380;
-    const maxHByRows = ((ph - 92) / nRows - (nRows >= 5 ? 24 : 34));
-    const maxWByCols = ((pw - 96) / Math.max(1, maxPerRow)) - (maxPerRow >= 4 ? 26 : 42);
-    const capW = nRows >= 5 ? 92 : nRows === 4 ? 114 : 142;
-    const cw = Math.max(76, Math.min(capW, maxHByRows / ratio, maxWByCols));
+    const pillReserve = bigMode ? (nRows >= 5 ? 30 : nRows === 4 ? 38 : 46) : (nRows >= 5 ? 24 : 34);
+    const maxHByRows = ((ph - (bigMode ? 104 : 92)) / nRows - pillReserve);
+    const maxWByCols = bigMode
+      ? ((pw - 130) / Math.max(1, maxPerRow)) - (maxPerRow >= 4 ? 34 : 92)
+      : ((pw - 96) / Math.max(1, maxPerRow)) - (maxPerRow >= 4 ? 26 : 42);
+    const capW = bigMode
+      ? (nRows >= 5 ? 128 : nRows === 4 ? 176 : 204)
+      : (nRows >= 5 ? 92 : nRows === 4 ? 114 : 142);
+    const cw = Math.max(bigMode ? 88 : 76, Math.min(capW, maxHByRows / ratio, maxWByCols));
     const ch = cw * ratio;
 
     /* Zone interne utile sous les pilules du haut */
-    const innerTop = ly + 46, innerH = lh - 56;
+    const innerTop = ly + (bigMode ? 50 : 46), innerH = lh - (bigMode ? 66 : 56);
     ps.forEach(p => {
-      const cx = lx + lw * (p.x / 100);
-      const cy = innerTop + innerH * (p.y / 100) - 8;
+      const adjX = bigMode ? (maxPerRow === 3 && p.x <= 25 ? p.x - 2 : maxPerRow === 3 && p.x >= 75 ? p.x + 1 : p.x) : p.x;
+      const cx = lx + lw * (adjX / 100) - (bigMode && p.x >= 75 && cw >= 185 ? 10 : 0);
+      const cy = innerTop + innerH * (p.y / 100) - (bigMode ? (nRows <= 3 ? 14 : 10) : 8);
       const cardX = cx - cw / 2, cardY = cy - ch / 2;
 
       /* Carte FUT avec ombre portée nette */
       x.save();
-      x.shadowColor = 'rgba(0,0,0,.50)'; x.shadowBlur = 18; x.shadowOffsetY = 7;
+      x.shadowColor = 'rgba(0,0,0,.52)'; x.shadowBlur = bigMode ? 24 : 18; x.shadowOffsetY = bigMode ? 9 : 7;
       if (p.card && p.card.width) x.drawImage(p.card, cardX, cardY, cw, ch);
       x.restore();
 
       /* Étoile meilleur buteur officiel */
       if (p.star) {
         x.save();
-        x.fillStyle = goldFill(x, cardY - 10, cardY + 22);
-        x.beginPath(); x.arc(cardX + 10, cardY + 12, 17, 0, Math.PI * 2); x.fill();
-        x.fillStyle = '#2A1C00'; star(x, cardX + 10, cardY + 12, 10);
+        x.fillStyle = goldFill(x, cardY - 10, cardY + 24);
+        const sr = bigMode ? Math.max(16, Math.round(cw * .1)) : 17;
+        x.beginPath(); x.arc(cardX + (bigMode ? 12 : 10), cardY + (bigMode ? 14 : 12), sr, 0, Math.PI * 2); x.fill();
+        x.fillStyle = '#2A1C00'; star(x, cardX + (bigMode ? 12 : 10), cardY + (bigMode ? 14 : 12), Math.round(sr * .58));
         x.restore();
       }
 
-      /* Badges flottants ⚽ et 👟 sur le bord droit de la carte (signature FUT 5V5) */
-      const br = Math.max(11, Math.min(14, cw * .098));
+      /* Badges flottants ⚽ et 👟 proportionnels à la taille de la carte */
+      const br = bigMode ? Math.max(12, Math.min(18, cw * .088)) : Math.max(11, Math.min(14, cw * .098));
       let by = cardY + ch * .20;
-      const bx = cardX + cw + 2;
+      const bx = cardX + cw + (bigMode ? 3 : 2);
       const drawSideStat = (count, fn) => {
         if (!count) return;
         fn(x, bx, by, br);
         if (count > 1) {
           x.save();
-          x.font = '900 ' + Math.round(br * 1.55) + 'px ' + F9;
+          x.font = '900 ' + Math.round(br * (bigMode ? 1.56 : 1.55)) + 'px ' + F9;
           x.textAlign = 'left'; x.textBaseline = 'middle';
           x.shadowColor = 'rgba(0,0,0,.85)'; x.shadowBlur = 6; x.shadowOffsetY = 2;
-          x.lineWidth = 4; x.strokeStyle = 'rgba(5,12,24,.82)';
+          x.lineWidth = bigMode ? 4.5 : 4; x.strokeStyle = 'rgba(5,12,24,.84)';
           const txt = '×' + count;
-          x.strokeText(txt, bx + br + 4, by + 1);
+          x.strokeText(txt, bx + br + (bigMode ? 5 : 4), by + 1);
           x.fillStyle = '#FFFFFF';
-          x.fillText(txt, bx + br + 4, by + 1);
+          x.fillText(txt, bx + br + (bigMode ? 5 : 4), by + 1);
           x.restore();
         }
-        by += br * 2.35;
+        by += br * (bigMode ? 2.42 : 2.35);
       };
       drawSideStat(p.b, drawBall);
       drawSideStat(p.pd, drawBoot);
@@ -285,12 +293,13 @@
       const lbl = p.label || p.poste || '';
       if (lbl) {
         x.save();
-        const lfs = nRows <= 3 ? 17 : 15;
+        const lfs = bigMode ? Math.max(16, Math.min(23, Math.round(cw * .108))) : (nRows <= 3 ? 17 : 15);
         x.font = '800 ' + lfs + 'px ' + F9;
-        const lwPill = Math.max(54, x.measureText(lbl).width + 20), lhPill = nRows <= 3 ? 25 : 22;
-        const pillY = cardY + ch + 3;
-        x.fillStyle = 'rgba(7,14,30,.84)'; rr(x, cx - lwPill / 2, pillY, lwPill, lhPill, lhPill / 2); x.fill();
-        x.lineWidth = 1; x.strokeStyle = 'rgba(255,255,255,.18)'; x.stroke();
+        const lwPill = Math.max(bigMode ? 60 : 54, x.measureText(lbl).width + (bigMode ? 24 : 20));
+        const lhPill = bigMode ? Math.round(lfs * 1.48) : (nRows <= 3 ? 25 : 22);
+        const pillY = cardY + ch + (bigMode ? 5 : 3);
+        x.fillStyle = 'rgba(7,14,30,.86)'; rr(x, cx - lwPill / 2, pillY, lwPill, lhPill, lhPill / 2); x.fill();
+        x.lineWidth = bigMode ? 1.2 : 1; x.strokeStyle = 'rgba(255,255,255,.20)'; x.stroke();
         x.fillStyle = '#F2F6FF'; x.textAlign = 'center'; x.textBaseline = 'middle';
         x.fillText(lbl, cx, pillY + lhPill / 2 + 1);
         x.restore();
@@ -687,21 +696,25 @@
 
     const hdrBot = drawSeriesHeader(x, R, 112, isChampion);
 
-    /* Budget vertical précis : on allonge le terrain vert (Tweak #3) et on ajuste La Rédac proprement */
+    /* Budget vertical : Avec La Rédac ou Sans La Rédac (grand terrain + grandes cartes FUT) */
     const badgesY = H - 36 - 180; // 1704
-    const nRedac = (R.redac || []).length;
-    const redacRows = Math.max(1, Math.ceil(Math.min(8, nRedac) / 2));
-    const redacH = redacRows <= 2 ? 320 : redacRows === 3 ? 448 : 496;
-    const redacY = badgesY - 22 - redacH;
-
-    const pitchY = hdrBot + 20;
-    const pitchH = Math.max(660, redacY - 20 - pitchY);
     const fTag = R.formation ? ' · ' + R.formation : '';
     const pitchTag = (R.kind === 'tournoi' ? 'COMPO TYPE DU TOURNOI' : 'COMPO TYPE DU PLATEAU') + fTag;
-    drawPitchCompo(x, R, pitchY, pitchH, pitchTag);
-
-    const redacTitle = R.kind === 'tournoi' ? 'La Rédac du tournoi' : 'La Rédac du plateau';
-    drawRedac(x, R, redacY, redacH, redacTitle);
+    if (R.showRedac) {
+      const nRedac = (R.redac || []).length;
+      const redacRows = Math.max(1, Math.ceil(Math.min(8, nRedac) / 2));
+      const redacH = redacRows <= 2 ? 320 : redacRows === 3 ? 448 : 496;
+      const redacY = badgesY - 22 - redacH;
+      const pitchY = hdrBot + 20;
+      const pitchH = Math.max(660, redacY - 20 - pitchY);
+      drawPitchCompo(x, R, pitchY, pitchH, pitchTag);
+      const redacTitle = R.kind === 'tournoi' ? 'La Rédac du tournoi' : 'La Rédac du plateau';
+      drawRedac(x, R, redacY, redacH, redacTitle);
+    } else {
+      const pitchY = hdrBot + 22;
+      const pitchH = Math.max(920, badgesY - 22 - pitchY);
+      drawPitchCompo(x, R, pitchY, pitchH, pitchTag);
+    }
     drawBadgesBar(x, R, badgesY);
   }
 
@@ -710,20 +723,25 @@
     topBar(x, R, R.label);
 
     const scBot = drawMatchScoreboard(x, R, 112);
-    const momBot = drawMomentumPanel(x, R, scBot + 16);
+    const momBot = drawMomentumPanel(x, R, scBot + (R.showRedac ? 16 : 18));
 
-    /* Budget vertical précis : terrain vert allongé (Tweak #3) + La Rédac + 4 badges */
+    /* Budget vertical : Avec La Rédac ou Sans La Rédac (grand terrain + grandes cartes FUT) */
     const badgesY = H - 36 - 180; // 1704
-    const nRedac = (R.redac || []).length;
-    const redacRows = Math.max(1, Math.ceil(Math.min(6, nRedac) / 2));
-    const redacH = redacRows <= 2 ? 290 : 344;
-    const redacY = badgesY - 20 - redacH;
-
-    const pitchY = momBot + 16;
-    const pitchH = Math.max(620, redacY - 18 - pitchY);
-    drawPitchCompo(x, R, pitchY, pitchH, 'COMPO DU MATCH' + (R.formation ? ' · ' + R.formation : ''));
-
-    drawRedac(x, R, redacY, redacH, 'La Rédac du match', 6);
+    const pitchTag = 'COMPO DU MATCH' + (R.formation ? ' · ' + R.formation : '');
+    if (R.showRedac) {
+      const nRedac = (R.redac || []).length;
+      const redacRows = Math.max(1, Math.ceil(Math.min(6, nRedac) / 2));
+      const redacH = redacRows <= 2 ? 290 : 344;
+      const redacY = badgesY - 20 - redacH;
+      const pitchY = momBot + 16;
+      const pitchH = Math.max(620, redacY - 18 - pitchY);
+      drawPitchCompo(x, R, pitchY, pitchH, pitchTag);
+      drawRedac(x, R, redacY, redacH, 'La Rédac du match', 6);
+    } else {
+      const pitchY = momBot + 20;
+      const pitchH = Math.max(880, badgesY - 22 - pitchY);
+      drawPitchCompo(x, R, pitchY, pitchH, pitchTag);
+    }
     drawBadgesBar(x, R, badgesY);
   }
 

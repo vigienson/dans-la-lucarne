@@ -1456,13 +1456,14 @@ const hash = s => { let h = 0; String(s).split('').forEach(c => h = (h * 31 + c.
 function koRes(m) { const s = score(m); if (s.p === s.c && m.tab && m.tab.nous != null) return wonKO(m) ? 'V' : 'D'; return result(m); }
 /* données du compte rendu d'une rencontre (ou d'un seul match si mid est donné) */
 const SMALL_CARDS = new Map();   // petites cartes des comptes rendus, gardées en mémoire
+const recapShowRedac = () => !!LS.get('recapRedac', false);
 function recapData(e, mid) {
   const S = DB.Saisons[e.saison] || curSeason() || {}, pid = suiviId(), p = player(pid);
   const ms = mid ? [DB.Matchs[mid]].filter(Boolean) : matchesOf(e.id).filter(isDone);
   if (!ms.length) return null;
   const kind = mid && e.type !== 'amical' ? 'amical' : e.type;
   const R = {
-    kind, title: evTitle(e), date: fdate(e.date, true),
+    kind, title: evTitle(e), date: fdate(e.date, true), showRedac: recapShowRedac(),
     label: mid && e.type !== 'amical' ? (TYPE_LBL[e.type] + (ms[0].phase ? ' · ' + phShort(ms[0].phase) : '')).toUpperCase() : { amical: 'MATCH AMICAL', plateau: 'PLATEAU', tournoi: 'TOURNOI' }[e.type],
     club: { name: S.club || '', abbr: S.abrev || '', cat: S.categorie || '', c1: S.couleur1 || '#2A4B71', c2: S.couleur2 || '#E5D52B', logoImg: imgEl(S.logo) },
     appIcon: APP_ICON.complete && APP_ICON.naturalWidth ? APP_ICON : null,
@@ -1770,12 +1771,23 @@ function recapCanvas(R) {
   if (!c) { c = document.createElement('canvas'); DLL_RECAP.drawRecap(c, R); RECAP_CACHE.set(k, c); if (RECAP_CACHE.size > 12) RECAP_CACHE.delete(RECAP_CACHE.keys().next().value); }
   return c;
 }
-/* aperçu dans l'appli : <canvas class="recap-cv" data-ev="…" data-m="…"> */
+/* aperçu dans l'appli : <canvas class="recap-cv" data-ev="…" data-m="…"> + interrupteur Avec / Sans La Rédac */
 function recapPreview(eid, mid) {
+  const on = recapShowRedac();
   return '<div class="recap-box"><canvas class="recap-cv" data-ev="' + esc(eid) + '"' + (mid ? ' data-m="' + esc(mid) + '"' : '') + ' aria-label="Compte rendu"></canvas>' +
+    '<div class="seg" role="group" aria-label="Affichage de La Rédac" style="padding:3px">' +
+      '<button type="button" class="' + (!on ? 'on' : '') + '" data-a="recapRedac" data-v="0" style="min-height:36px;padding:0 10px;font-size:13.5px">🖼️ Sans La Rédac</button>' +
+      '<button type="button" class="' + (on ? 'on' : '') + '" data-a="recapRedac" data-v="1" style="min-height:36px;padding:0 10px;font-size:13.5px">📰 Avec La Rédac</button>' +
+    '</div>' +
     '<div class="row"><button type="button" class="btn" data-a="shareImg" data-ev="' + esc(eid) + '"' + (mid ? ' data-m="' + esc(mid) + '"' : '') + '>' + ICON.share + 'Partager l\'image</button>' +
     '<button type="button" class="btn2" data-a="shareTxt" data-ev="' + esc(eid) + '"' + (mid ? ' data-m="' + esc(mid) + '"' : '') + ' style="flex:none;width:auto">Texte</button></div></div>';
 }
+ACT.recapRedac = (el, d) => {
+  const on = d.v === '1';
+  LS.set('recapRedac', on);
+  $$('[data-a="recapRedac"]').forEach(b => b.classList.toggle('on', (b.dataset.v === '1') === on));
+  paintRecaps();
+};
 function paintRecaps() {
   $$('canvas.recap-cv').forEach(cv => {
     const e = DB.Rencontres[cv.dataset.ev]; if (!e) return;
