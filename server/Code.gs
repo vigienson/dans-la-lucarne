@@ -13,7 +13,7 @@
 const CODE_ACCES = 'A_CHANGER';   // ← Thomas : remplace A_CHANGER par TON code administrateur (8 caractères minimum, garde-le pour toi)
 
 const APP = 'Dans la Lucarne';
-const VERSION_SCRIPT = '5.1';
+const VERSION_SCRIPT = '5.1.1';
 const DOSSIER_IMAGES = 'Dans la Lucarne - images';
 
 /* Onglets du Google Sheet et leurs colonnes (la 1re colonne est toujours l'identifiant) */
@@ -46,15 +46,20 @@ const JSON_COLS = {
              sans accès aux réglages de l'application, du club, des saisons (sauf effectif), ni à la gestion des accès.
    - parent : consultation seule + choix de son enfant + proposition de photo + notifications push personnelles. */
 
+function adminCode_() {
+  let c = '';
+  try { c = String(PropertiesService.getScriptProperties().getProperty('CODE_ACCES') || '').trim(); } catch (e) {}
+  return c || String(CODE_ACCES || '').trim();
+}
 function installer() {
   const ss = SpreadsheetApp.getActive();
   Object.keys(TABLES).forEach(function (t) { sheet_(t); });
   const def = ss.getSheetByName('Feuille 1') || ss.getSheetByName('Sheet1');
   if (def && ss.getSheets().length > 1 && def.getLastRow() === 0) ss.deleteSheet(def);
   dossier_();
-  const fcm = !!fcmCfg_();
-  Logger.log(CODE_ACCES === 'A_CHANGER' || String(CODE_ACCES).length < 8
-    ? 'ATTENTION : choisis ton code administrateur ligne 13 (8 caractères minimum).'
+  const fcm = !!fcmCfg_(), ac = adminCode_();
+  Logger.log(ac === 'A_CHANGER' || ac.length < 8
+    ? 'ATTENTION : renseigne la propriété de script CODE_ACCES (ou la ligne 13) avec 8 caractères minimum.'
     : 'Dans la Lucarne v' + VERSION_SCRIPT + ' est prêt. Notifications Firebase : ' + (fcm ? 'CONFIGURÉES' : 'en attente de FCM_SERVICE_ACCOUNT') + '.');
 }
 
@@ -110,7 +115,8 @@ function qui_(code, dev) {
     }
     throw new Error('CODE');
   }
-  const ok = CODE_ACCES !== 'A_CHANGER' && String(CODE_ACCES).length >= 8 && code === String(CODE_ACCES);
+  const ac = adminCode_();
+  const ok = ac !== 'A_CHANGER' && ac.length >= 8 && code === ac;
   const echecs = +(cache.get('echecs') || 0);
   if (echecs >= 10) throw new Error('BLOQUE');
   if (!ok) { cache.put('echecs', String(echecs + 1), 900); throw new Error('CODE'); }
