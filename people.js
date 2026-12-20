@@ -626,16 +626,16 @@ function teamStatsHtml(sid) {
   const pctV = Math.round(T.v / T.mj * 100), pctCs = Math.round(T.cs / T.mj * 100);
   const pdPct = T.bp ? Math.round(A.totalPd / T.bp * 100) : 0;
   const nClubs = knownClubs(sid, 'NOINT').length;
-  const vndHtml = (v, n, d) => '<span class="win">' + v + 'V</span> <span class="mu" style="font-size:.78em">·</span> <span class="mu">' + n + 'N</span> <span class="mu" style="font-size:.78em">·</span> <span class="loss">' + d + 'D</span>';
+  const vndHtml = (v, n, d) => '<span class="win">' + v + 'V</span> <span style="color:var(--mu);font-size:.7em">·</span> <span style="color:var(--mu)">' + n + 'N</span> <span style="color:var(--mu);font-size:.7em">·</span> <span class="loss">' + d + 'D</span>';
   /* KPIs + Records */
   h += '<div class="card" style="gap:10px"><div class="lbl-row"><p class="lbl" style="margin:0">📊 Bilan &amp; Records de l\'équipe</p><span class="mu" style="font-size:12px">' + T.mj + ' matchs</span></div>' +
     '<div class="st-grid">' +
-    '<div class="st-kpi"><b style="font-size:24px">' + vndHtml(T.v, T.n, T.d) + '</b><span>' + pctV + '% de victoires</span></div>' +
-    '<div class="st-kpi"><b style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:23px">' +
-      '<span style="display:inline-flex;align-items:center;gap:4px;color:var(--win)">' + IC_BALL.replace('class="icx"', 'class="icx" style="width:20px;height:20px"') + T.bp + '</span>' +
+    '<div class="st-kpi"><b style="font-size:25px;white-space:nowrap">' + vndHtml(T.v, T.n, T.d) + '</b><span>' + pctV + '% de victoires</span></div>' +
+    '<div class="st-kpi"><b style="display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:25px">' +
+      '<span style="display:inline-flex;align-items:center;gap:4px;color:var(--win)">' + IC_BALL.replace('class="icx"', 'class="icx" style="width:22px;height:22px"') + T.bp + '</span>' +
       '<span class="mu" style="font-size:16px">·</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:4px;color:var(--loss)">' + IC_GOAL_RED.replace('class="icx"', 'class="icx" style="width:22px;height:18px"') + T.bc + '</span>' +
-    '</b><span>Buts marqués · enc. (' + (T.bp / T.mj).toFixed(1).replace('.', ',') + '–' + (T.bc / T.mj).toFixed(1).replace('.', ',') + '/m)</span></div>' +
+      '<span style="display:inline-flex;align-items:center;gap:4px;color:var(--loss)">' + IC_GOAL_RED.replace('class="icx"', 'class="icx" style="width:24px;height:20px"') + T.bc + '</span>' +
+    '</b><span>Moy. ' + (T.bp / T.mj).toFixed(1).replace('.', ',') + ' – ' + (T.bc / T.mj).toFixed(1).replace('.', ',') + ' / match</span></div>' +
     '<div class="st-kpi win"><b>🔥 ' + A.streaks.maxW + '</b><span>Record victoires de suite</span></div>' +
     '<div class="st-kpi"><b>🛡️ ' + A.streaks.maxU + '</b><span>Record sans défaite</span></div>' +
     '<div class="st-kpi"><b>🧤 ' + T.cs + '</b><span>Clean sheets (' + pctCs + '%)</span></div>' +
@@ -646,8 +646,8 @@ function teamStatsHtml(sid) {
     h += '<button type="button" class="adv-m" data-a="openMatch" data-id="' + bw.m.id + '"><span style="flex:1">🏆 Plus large victoire · <b>vs ' + esc(bw.m.adversaire) + '</b> <span class="mu">(' + esc(fdate(bw.e.date)) + ')</span></span><b class="cd win" style="font-size:18px">' + bw.sc.p + '–' + bw.sc.c + '</b></button>';
   }
   h += '<div class="row" style="gap:8px">' +
-    '<div class="st-kpi" style="flex:1;padding:9px 11px"><b style="font-size:19px">' + vndHtml(A.dom.v, A.dom.n, A.dom.d) + '</b><span>🏠 Domicile · ' + A.dom.bp + '–' + A.dom.bc + '</span></div>' +
-    '<div class="st-kpi" style="flex:1;padding:9px 11px"><b style="font-size:19px">' + vndHtml(A.ext.v, A.ext.n, A.ext.d) + '</b><span>✈️ Extérieur · ' + A.ext.bp + '–' + A.ext.bc + '</span></div>' +
+    '<div class="st-kpi" style="flex:1;padding:9px 11px"><b style="font-size:20px;white-space:nowrap">' + vndHtml(A.dom.v, A.dom.n, A.dom.d) + '</b><span>🏠 Domicile · ' + A.dom.bp + '–' + A.dom.bc + '</span></div>' +
+    '<div class="st-kpi" style="flex:1;padding:9px 11px"><b style="font-size:20px;white-space:nowrap">' + vndHtml(A.ext.v, A.ext.n, A.ext.d) + '</b><span>✈️ Extérieur · ' + A.ext.bp + '–' + A.ext.bc + '</span></div>' +
     '</div>' +
     '<button type="button" class="btn2" style="min-height:44px;font-size:14.5px;border-color:rgba(var(--c2-rgb),.45)" data-a="openAdv" data-sid="' + esc(sid) + '">⚔️ Voir nos adversaires (' + nClubs + ' clubs) ›</button>' +
     '</div>';
