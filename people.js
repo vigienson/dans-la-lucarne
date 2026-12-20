@@ -627,7 +627,7 @@ function teamStatsHtml(sid) {
   const pdPct = T.bp ? Math.round(A.totalPd / T.bp * 100) : 0;
   const nClubs = knownClubs(sid, 'NOINT').length;
   const vndHtml = (v, n, d) => '<span class="win">' + v + 'V</span> <span style="color:var(--mu);font-size:.7em">·</span> <span style="color:var(--mu)">' + n + 'N</span> <span style="color:var(--mu);font-size:.7em">·</span> <span class="loss">' + d + 'D</span>';
-  h += '<button type="button" class="btn wa" style="min-height:46px" data-a="shareTeamStats" data-sid="' + esc(sid) + '">📤 Partager ces stats en image (WhatsApp)</button>';
+  h += '<button type="button" class="btn wa" style="min-height:46px" data-a="shareTeamStats" data-sid="' + esc(sid) + '">Partage via WhatsApp</button>';
   /* KPIs + Records */
   h += '<div class="card" style="gap:10px"><div class="lbl-row"><p class="lbl" style="margin:0">📊 Bilan &amp; Records de l\'équipe</p><span class="mu" style="font-size:12px">' + T.mj + ' matchs</span></div>' +
     '<div class="st-grid">' +
