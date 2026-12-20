@@ -1,6 +1,6 @@
 /* Dans la Lucarne : données, synchronisation avec le Google Sheet, outils communs */
 'use strict';
-const VERSION_APP = '5.8.1';
+const VERSION_APP = '5.9';
 const API_URL = ((window.PFT_CONFIG || {}).apiUrl || '').trim();
 const TABLES = ['Reglages', 'Saisons', 'Joueurs', 'Rencontres', 'Matchs', 'Buts', 'Images', 'Parents', 'Propositions'];
 
@@ -45,16 +45,20 @@ let INIT_LINK = null;
   const src = location.hash + '&' + location.search;
   const lv = /[#&?]live=([A-Za-z0-9_-]+)/.exec(src);
   const ev = /[#&?]event=([A-Za-z0-9_-]+)/.exec(src);
+  const fi = /[#&?]fiche=([A-Za-z0-9_-]+)/.exec(src);
   const pr = /[#&?]props(?:[&#?]|$)/.test(src);
+  const pa = /[#&?]parents(?:[&#?]|$)/.test(src);
   if (lv) { INIT_LIVE_MID = lv[1]; INIT_LINK = { type: 'live', id: lv[1] }; }
   else if (ev) { INIT_LINK = { type: 'event', id: ev[1] }; }
+  else if (fi) { INIT_LINK = { type: 'fiche', id: fi[1] }; }
   else if (pr) { INIT_LINK = { type: 'props', id: '' }; }
+  else if (pa) { INIT_LINK = { type: 'parents', id: '' }; }
   const m = /[#&?]cle=([A-Za-z0-9]{64})/.exec(src);
   if (m) {
     if (CODE && CODE !== m[1]) { try { Object.keys(localStorage).filter(k => k.indexOf('pft:') === 0 && k !== 'pft:dev').forEach(k => localStorage.removeItem(k)); } catch (e) {} SERVER = null; OUTBOX = []; ME = null; }
     CODE = m[1]; LS.set('code', CODE);
     try { history.replaceState(null, '', location.pathname); } catch (e) {}
-  } else if (lv || ev || pr) {
+  } else if (lv || ev || fi || pr || pa) {
     try { history.replaceState(null, '', location.pathname); } catch (e) {}
   }
 })();
@@ -64,7 +68,7 @@ const isCoach = () => userRole() === 'coach';
 const isAdmin = () => userRole() === 'admin';
 const canManage = () => isAdmin() || isCoach();
 /* actions permises en consultation parent (les autres sont cachées et bloquées ; le script refuse aussi) */
-const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'listFilter', 'listSeason', 'mTab', 'openEvent', 'openMatch', 'openLiveScore', 'lsTab', 'lsRefresh', 'lsSound', 'lsWake', 'lsReplay', 'lsAudioUnlock', 'palSeason', 'palSort', 'palTSeason', 'palCat', 'palTab', 'palBView', 'palBPick', 'palBInfo', 'palBStep', 'palBList', 'shareImg', 'shareTxt', 'shareCompo', 'shareFiche', 'recapRedac', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'medOpen', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut', 'themeToggle', 'seasonOptOut', 'seasonBarClose', 'seasonBarGo', 'cView', 'sqView', 'sqPoste', 'playMatchHl', 'playEventHl', 'redacOpen', 'redacShare', 'pushEnable', 'pushDisable', 'pushTest', 'pushDismiss', 'pushGuide', 'pushXiaomi']);
+const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'listFilter', 'listSeason', 'mTab', 'openEvent', 'openMatch', 'openLiveScore', 'lsTab', 'lsRefresh', 'lsSound', 'lsWake', 'lsReplay', 'lsAudioUnlock', 'palSeason', 'palSort', 'palTSeason', 'palCat', 'palTab', 'palBView', 'palBPick', 'palBInfo', 'palBStep', 'palBList', 'shareImg', 'shareTxt', 'shareCompo', 'shareFiche', 'recapRedac', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'medOpen', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'propEdit', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut', 'themeToggle', 'seasonOptOut', 'seasonBarClose', 'seasonBarGo', 'cView', 'sqView', 'sqPoste', 'playMatchHl', 'playEventHl', 'redacOpen', 'redacShare', 'pushEnable', 'pushDisable', 'pushTest', 'pushDismiss', 'pushGuide', 'pushXiaomi']);
 const RO_SCREENS = new Set(['home', 'list', 'event', 'match', 'live', 'livescore', 'squad', 'fiche', 'palmares', 'settings', 'welcome', 'acces']);
 /* écrans et actions réservés exclusivement à l'administrateur (refusés au Coach comme au Parent) */
 const ADMIN_ONLY_SCREENS = new Set(['setup', 'endSeason', 'parents', 'props', 'themes']);
@@ -1075,7 +1079,8 @@ const NOTIF_LIST = [
   ['kid', '⭐ Actions de mon enfant', 'Quand ton enfant marque, fait une passe décisive, entre en jeu ou passe gardien.', true, false],
   ['goals', '⚽ Tous les buts en direct', 'Chaque but du match en temps réel (désactivé par défaut pour éviter trop d\'alertes en tournoi).', false, false],
   ['event', '🏆 Fin de plateau / tournoi', 'Bilan complet de la journée et Film du tournoi prêts à voir.', true, false],
-  ['a_photo', '📸 Photo proposée', 'Quand un parent propose une photo de son enfant à valider.', true, true]
+  ['a_photo', '📸 Photo ajoutée ou modifiée', 'Quand un parent ou un coach ajoute, change ou recadre une photo.', true, true],
+  ['a_parent', '👋 Nouveau parent connecté', 'Quand un parent ouvre l\'application pour la 1re fois et choisit son enfant.', true, true]
 ];
 const PUSH_CFG = window.PFT_CONFIG || {};
 const FB_CFG = PUSH_CFG.firebase || {};

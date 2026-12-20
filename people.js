@@ -111,8 +111,8 @@ SCREENS.fiche = p => {
       fonds.map(([k, l]) => '<button type="button" class="fond-btn' + (fond === k ? ' on' : '') + '" data-a="setCarte" data-k="' + k + '"><i class="' + k + '"></i><span>' + l + '</span></button>').join('') + '</div>';
     if (adm && pl.id !== reg('suivi')) h += '<button type="button" class="btn2" data-a="setSuivi">' + ICON.star.replace('<svg ', '<svg style="width:18px;height:18px;color:var(--c2)" ') + 'Choisir comme joueur suivi</button>';
   } else if (mine) {
-    const wait = rows('Propositions').some(x => x.joueur === pl.id && x.statut === 'attente');
-    h += '<button type="button" class="btn2" data-a="propPhoto">' + ICON.cam + 'Proposer une autre photo</button><p class="mu" style="text-align:center">' + (wait ? 'Photo envoyée : en attente de validation par l\'organisateur.' : 'L\'organisateur valide la photo avant qu\'elle n\'apparaisse sur la carte.') + '</p>';
+    h += '<div class="row"><button type="button" class="btn2" data-a="propPhoto">' + ICON.cam + (pl.photo ? 'Changer la photo' : 'Ajouter une photo') + '</button>' + (pl.photo ? '<button type="button" class="btn2" data-a="propEdit" style="flex:none;width:auto">Recadrer</button>' : '') + '</div>' +
+      '<p class="mu" style="text-align:center">La photo s\'affiche tout de suite sur la carte de ton enfant.</p>';
   } else if (isParent() && kids.length < 2) h += '<button type="button" class="chip" style="align-self:center" data-a="kidAdd">C\'est mon fils</button>';
   h += '<div class="seg" role="tablist"><button type="button" class="' + (t === 'res' ? 'on' : '') + '" data-a="fTab" data-t="res">Résumé</button><button type="button" class="' + (t === 'det' ? 'on' : '') + '" data-a="fTab" data-t="det">Par type et saison</button></div>';
   h += '<div class="scroll-x">' + seasons().map(x => '<button type="button" class="chip' + (x.id === sid ? ' on' : '') + '" data-a="fSeason" data-id="' + x.id + '">' + esc(x.libelle) + '</button>').join('') + '<button type="button" class="chip' + (sid === '*' ? ' on' : '') + '" data-a="fSeason" data-id="*">Carrière</button></div>';
@@ -421,15 +421,21 @@ ACT.photoNew = async () => {
     photoEditor();
   } catch (e) { toast('Impossible de lire cette image.'); }
 };
-/* V2 : un parent propose une photo pour son enfant (l'organisateur valide) */
+/* V5.9 : un parent ajoute, change ou recadre directement la photo de SON enfant (sans validation préalable) */
 ACT.propPhoto = async () => {
   const pid = cur().p.pid; if (!myKids().includes(pid)) return;
   const f = await pickFile(); if (!f) return;
   try {
     const data = await shrinkPhoto(await readFile(f), 1100);
-    PE = { pid, data, img: await loadImage(data), cadre: { zoom: 1, ox: 0, oy: 0 }, isNew: true, prop: true };
+    PE = { pid, data, img: await loadImage(data), cadre: { zoom: 1, ox: 0, oy: 0 }, isNew: true };
     photoEditor();
   } catch (e) { toast('Impossible de lire cette image.'); }
+};
+ACT.propEdit = async () => {
+  const pid = cur().p.pid; if (!myKids().includes(pid)) return;
+  const p = player(pid), d = imgData(p.photo); if (!d) return toast('Photo en cours de chargement…');
+  PE = { pid: p.id, data: d, img: await loadImage(d), cadre: Object.assign({ zoom: 1, ox: 0, oy: 0 }, p.photoCadre || {}), isNew: false };
+  photoEditor();
 };
 ACT.photoEdit = async () => {
   const p = player(cur().p.pid), d = imgData(p.photo); if (!d) return toast('Photo en cours de chargement…');
@@ -1891,8 +1897,11 @@ function openDeepLinkHash(hash) {
   if (lv) { INIT_LIVE_MID = lv[1]; INIT_LINK = { type: 'live', id: lv[1] }; }
   else {
     const ev = /[#&?]event=([A-Za-z0-9_-]+)/.exec(src);
+    const fi = /[#&?]fiche=([A-Za-z0-9_-]+)/.exec(src);
     if (ev) INIT_LINK = { type: 'event', id: ev[1] };
+    else if (fi) INIT_LINK = { type: 'fiche', id: fi[1] };
     else if (/[#&?]props(?:[&#?]|$)/.test(src)) INIT_LINK = { type: 'props', id: '' };
+    else if (/[#&?]parents(?:[&#?]|$)/.test(src)) INIT_LINK = { type: 'parents', id: '' };
   }
   if (!openLiveDeepLink() && API_URL && CODE) flushSoon(50);
 }
@@ -1917,9 +1926,23 @@ function openLiveDeepLink() {
     render();
     return true;
   }
+  if (lnk.type === 'fiche' && player(lnk.id)) {
+    INIT_LINK = null;
+    NAV = [{ s: 'home', p: {} }, { s: 'fiche', p: { pid: lnk.id } }];
+    try { history.replaceState({ n: 1 }, ''); history.pushState({ n: 2 }, ''); } catch (e) {}
+    render();
+    return true;
+  }
   if (lnk.type === 'props' && isAdmin()) {
     INIT_LINK = null;
     NAV = [{ s: 'home', p: {} }, { s: 'props', p: {} }];
+    try { history.replaceState({ n: 1 }, ''); history.pushState({ n: 2 }, ''); } catch (e) {}
+    render();
+    return true;
+  }
+  if (lnk.type === 'parents' && isAdmin()) {
+    INIT_LINK = null;
+    NAV = [{ s: 'home', p: {} }, { s: 'settings', p: {} }, { s: 'parents', p: {} }];
     try { history.replaceState({ n: 1 }, ''); history.pushState({ n: 2 }, ''); } catch (e) {}
     render();
     return true;

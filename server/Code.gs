@@ -13,7 +13,7 @@
 const CODE_ACCES = 'A_CHANGER';   // ← Thomas : remplace A_CHANGER par TON code administrateur (8 caractères minimum, garde-le pour toi)
 
 const APP = 'Dans la Lucarne';
-const VERSION_SCRIPT = '5.1.2';
+const VERSION_SCRIPT = '5.2';
 const DOSSIER_IMAGES = 'Dans la Lucarne - images';
 
 /* Onglets du Google Sheet et leurs colonnes (la 1re colonne est toujours l'identifiant) */
@@ -44,7 +44,7 @@ const JSON_COLS = {
    - admin : accès total (code admin ou membre Parents avec admin = 'oui').
    - coach : gestion complète des rencontres, matchs, compos, buts, effectif et photos joueurs (Parents.admin = 'coach'),
              sans accès aux réglages de l'application, du club, des saisons (sauf effectif), ni à la gestion des accès.
-   - parent : consultation seule + choix de son enfant + proposition de photo + notifications push personnelles. */
+   - parent : consultation seule + choix de son enfant + ajout/modification directe de la photo de son enfant + notifications push personnelles. */
 
 function adminCode_() {
   let c = '';
@@ -179,7 +179,28 @@ function droit_(op, moi, T) {
     return { op: 'put', t: 'Parents', row: { id: moi.id, enfants: enf } };
   }
   if (op.op === 'img') {
-    if (op.type !== 'proposition' || String(op.data || '').length > 4000000) throw lecture;
+    if ((op.type !== 'photo' && op.type !== 'proposition') || String(op.data || '').length > 4000000) throw lecture;
+    return op;
+  }
+  /* V5.9 : un parent peut ajouter, modifier ou recadrer directement la photo de SON enfant (sans validation admin) */
+  if (op.op === 'put' && op.t === 'Joueurs') {
+    const r = op.row || {}, pid = String(r.id || '');
+    if (!pid || (moi.enfants || []).indexOf(pid) < 0) throw new Error('Photo seulement pour ton enfant.');
+    const safe = { id: pid };
+    if ('photo' in r) safe.photo = r.photo;
+    if ('photoCadre' in r) safe.photoCadre = r.photoCadre;
+    if (!('photo' in safe) && !('photoCadre' in safe)) throw lecture;
+    return { op: 'put', t: 'Joueurs', row: safe };
+  }
+  if (op.op === 'del' && op.t === 'Images') {
+    const imgId = String(op.id || '');
+    if (!imgId) throw lecture;
+    const XJ = load_('Joueurs', T), phCol = XJ.head.indexOf('photo');
+    const isKidPhoto = (moi.enfants || []).some(function (pid) {
+      const idx = XJ.idx[String(pid)];
+      return idx !== undefined && phCol >= 0 && String(XJ.rows[idx][phCol] || '') === imgId;
+    });
+    if (!isKidPhoto) throw lecture;
     return op;
   }
   if (op.op === 'put' && op.t === 'Propositions') {
@@ -658,12 +679,12 @@ function cleanupBadTokens_(badTokens) {
 /* ---------- Détection automatique des événements dans sync_() ---------- */
 
 function snapshotForPush_(ops, T) {
-  const pre = { match: {}, event: {}, goalExists: {}, propExists: {} };
+  const pre = { match: {}, event: {}, goalExists: {}, propExists: {}, playerPhoto: {}, parentKids: {} };
   if (!ops || !ops.length || !fcmCfg_()) return pre;
   const need = {};
   ops.forEach(function (op) {
     if (!op || op.op !== 'put' || !op.row || !op.row.id) return;
-    if (['Matchs', 'Rencontres', 'Buts', 'Propositions'].indexOf(op.t) >= 0) need[op.t] = true;
+    if (['Matchs', 'Rencontres', 'Buts', 'Propositions', 'Joueurs', 'Parents'].indexOf(op.t) >= 0) need[op.t] = true;
   });
   if (need.Matchs) {
     const XM = load_('Matchs', T);
@@ -698,6 +719,30 @@ function snapshotForPush_(ops, T) {
       if (op && op.op === 'put' && op.t === 'Propositions' && op.row && op.row.id) {
         const id = String(op.row.id);
         if (!(id in pre.propExists)) pre.propExists[id] = XP.idx[id] !== undefined;
+      }
+    });
+  }
+  if (need.Joueurs) {
+    const XJ = load_('Joueurs', T);
+    ops.forEach(function (op) {
+      if (op && op.op === 'put' && op.t === 'Joueurs' && op.row && op.row.id) {
+        const id = String(op.row.id);
+        if (!(id in pre.playerPhoto)) {
+          const obj = rowObj_(XJ, XJ.idx[id]);
+          pre.playerPhoto[id] = obj ? { photo: String(obj.photo || ''), photoCadre: JSON.stringify(obj.photoCadre || null) } : { photo: '', photoCadre: 'null' };
+        }
+      }
+    });
+  }
+  if (need.Parents) {
+    const XPa = load_('Parents', T);
+    ops.forEach(function (op) {
+      if (op && op.op === 'put' && op.t === 'Parents' && op.row && op.row.id) {
+        const id = String(op.row.id);
+        if (!(id in pre.parentKids)) {
+          const obj = rowObj_(XPa, XPa.idx[id]);
+          pre.parentKids[id] = obj && Array.isArray(obj.enfants) ? obj.enfants.map(String) : [];
+        }
       }
     });
   }
@@ -780,7 +825,7 @@ function buildPushPlan_(ops, res, pre, T, moi, dev) {
   };
 
   const plan = [];
-  const seenM = {}, seenE = {}, seenG = {}, seenP = {};
+  const seenM = {}, seenE = {}, seenG = {}, seenP = {}, seenJ = {}, seenPa = {};
 
   ops.forEach(function (op, i) {
     if (res[i] || !op || op.op !== 'put' || !op.row || !op.row.id) return;
@@ -987,7 +1032,7 @@ function buildPushPlan_(ops, res, pre, T, moi, dev) {
       }
     }
 
-    /* --- 4. PROPOSITIONS : Photo proposée par un parent (Admin uniquement) --- */
+    /* --- 4. PROPOSITIONS (anciens envois en attente) --- */
     if (op.t === 'Propositions' && !seenP[id] && !pre.propExists[id]) {
       seenP[id] = true;
       const pr = rowObj_(load_('Propositions', T), load_('Propositions', T).idx[id]);
@@ -1005,6 +1050,61 @@ function buildPushPlan_(ops, res, pre, T, moi, dev) {
           tag: 'prop-' + id,
           vibrate: 'kickoff',
           kind: 'a_photo'
+        });
+      });
+    }
+
+    /* --- 5. V5.9 : Photo ajoutée ou modifiée directement (Admin uniquement) --- */
+    if (op.t === 'Joueurs' && !seenJ[id]) {
+      const r = op.row || {};
+      if (!('photo' in r) && !('photoCadre' in r)) return;
+      const prevPh = pre.playerPhoto[id] || { photo: '', photoCadre: 'null' };
+      const afterJ = rowObj_(load_('Joueurs', T), load_('Joueurs', T).idx[id]);
+      if (!afterJ) return;
+      const newPh = String(afterJ.photo || ''), newCad = JSON.stringify(afterJ.photoCadre || null);
+      if (!newPh) return; // suppression de photo : pas d'alerte "nouvelle photo"
+      if (newPh === prevPh.photo && newCad === prevPh.photoCadre) return;
+      seenJ[id] = true;
+      const isAdded = !prevPh.photo;
+      if (!once('jp:' + id + ':' + newPh + ':' + newCad.length, 60)) return;
+      const kn = pName(id) || String(afterJ.nom || 'un joueur');
+      const actor = (moi && moi.nom) ? moi.nom : 'Un parent';
+      subs.forEach(function (sub) {
+        if (sub.role !== 'admin' || !prefOn(sub, 'a_photo', true)) return;
+        if (moi && moi.role === 'admin' && sub.dev && dev && sub.dev === dev) return;
+        plan.push({
+          token: sub.token,
+          title: isAdded ? '📸 Nouvelle photo ajoutée' : '📸 Photo modifiée',
+          body: actor + (isAdded ? ' a ajouté une photo pour ' : ' a modifié la photo de ') + kn + '.',
+          url: '#fiche=' + id,
+          tag: 'photo-' + id,
+          vibrate: 'kickoff',
+          kind: 'a_photo'
+        });
+      });
+    }
+
+    /* --- 6. V5.9 : Premier choix d'enfant par un parent (Admin uniquement) --- */
+    if (op.t === 'Parents' && !seenPa[id] && Array.isArray(op.row && op.row.enfants)) {
+      const prevKids = pre.parentKids[id] || [];
+      const afterPa = rowObj_(load_('Parents', T), load_('Parents', T).idx[id]);
+      if (!afterPa) return;
+      const newKids = Array.isArray(afterPa.enfants) ? afterPa.enfants.map(String) : [];
+      if (prevKids.length > 0 || newKids.length === 0) return;
+      seenPa[id] = true;
+      if (!once('ap:' + id + ':' + newKids.join(','), 3600)) return;
+      const parN = String(afterPa.nom || (moi && moi.nom) || 'Un parent');
+      const kidNames = newKids.map(function (k) { return pName(k) || 'un joueur'; }).join(' et ');
+      subs.forEach(function (sub) {
+        if (sub.role !== 'admin' || !prefOn(sub, 'a_parent', true)) return;
+        plan.push({
+          token: sub.token,
+          title: '👋 Nouveau parent connecté',
+          body: parN + ' a ouvert l\'application et suit ' + kidNames + '.',
+          url: '#parents',
+          tag: 'parent-' + id,
+          vibrate: 'kickoff',
+          kind: 'a_parent'
         });
       });
     }
