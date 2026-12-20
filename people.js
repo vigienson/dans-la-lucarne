@@ -627,6 +627,7 @@ function teamStatsHtml(sid) {
   const pdPct = T.bp ? Math.round(A.totalPd / T.bp * 100) : 0;
   const nClubs = knownClubs(sid, 'NOINT').length;
   const vndHtml = (v, n, d) => '<span class="win">' + v + 'V</span> <span style="color:var(--mu);font-size:.7em">·</span> <span style="color:var(--mu)">' + n + 'N</span> <span style="color:var(--mu);font-size:.7em">·</span> <span class="loss">' + d + 'D</span>';
+  h += '<button type="button" class="btn wa" style="min-height:46px" data-a="shareTeamStats" data-sid="' + esc(sid) + '">📤 Partager ces stats en image (WhatsApp)</button>';
   /* KPIs + Records */
   h += '<div class="card" style="gap:10px"><div class="lbl-row"><p class="lbl" style="margin:0">📊 Bilan &amp; Records de l\'équipe</p><span class="mu" style="font-size:12px">' + T.mj + ' matchs</span></div>' +
     '<div class="st-grid">' +
@@ -695,7 +696,35 @@ function teamStatsHtml(sid) {
   return h;
 }
 ACT.stCat = (el, d) => { PAL.stCat = d.k; render(); };
-ACT.openAdv = (el, d) => { const sid = (d && d.sid) || PAL.sid || reg('saison'); NAV = [{ s: 'list', p: { sid, f: 'adv' } }]; render(); };
+ACT.openAdv = (el, d) => { const sid = (d && d.sid) || PAL.sid || reg('saison'); go('list', { sid, f: 'adv' }); };
+ACT.shareTeamStats = async (el, d) => {
+  const sid = (d && d.sid) || PAL.sid || reg('saison'), stCat = PAL.stCat || 'all';
+  const S = (sid !== '*' && DB.Saisons[sid]) || curSeason() || {};
+  const A = teamAnalytics(sid, stCat);
+  if (!A.tot.mj) return toast('Aucun match à partager pour ce filtre.');
+  const catLbl = stCat === 'all' ? 'Tous niveaux' : stCat === 'NOINT' ? 'Hors interne' : matchCatLbl(stCat);
+  const seasonLbl = sid === '*' ? 'Toutes saisons' : ('Saison ' + (S.libelle || ''));
+  let logo = null; try { if (S.logo && imgData(S.logo)) logo = await loadImage(imgData(S.logo)); } catch (e) {}
+  const bw = A.streaks.bestWin;
+  const D = {
+    club: { name: S.club || '', cat: S.categorie || '', c1: S.couleur1 || '#1E3F73', c2: S.couleur2 || '#F5C542', logo },
+    scopeBadge: (sid === '*' ? 'CARRIÈRE' : (S.libelle || 'SAISON')) + ' · ' + catLbl,
+    sub: [S.club, S.categorie, catLbl].filter(Boolean).join(' · '),
+    tot: A.tot, dom: A.dom, ext: A.ext,
+    streaks: A.streaks,
+    bestWin: bw ? { adv: bw.m.adversaire || '?', date: fdate(bw.e.date), p: bw.sc.p, c: bw.sc.c } : null,
+    months: A.months, timing: A.timing, cats: A.cats, totalPd: A.totalPd,
+    duos: A.duos.map(x => ({ pass: pname(x.pass), but: pname(x.but), n: x.n })),
+    appIcon: APP_ICON.complete && APP_ICON.naturalWidth ? APP_ICON : null
+  };
+  const cv = document.createElement('canvas');
+  DLL_RECAP.drawTeamStats(cv, D);
+  const txt = '📊 Stats ' + [S.club, S.categorie].filter(Boolean).join(' ') + ' (' + seasonLbl + ' · ' + catLbl + ')\n' +
+    A.tot.v + 'V · ' + A.tot.n + 'N · ' + A.tot.d + 'D (' + A.tot.mj + ' matchs)\n' +
+    '⚽ ' + A.tot.bp + ' marqués · ' + A.tot.bc + ' encaissés · Record : ' + A.streaks.maxW + 'V de suite';
+  const fname = 'stats-' + String(S.club || 'equipe').replace(/[^a-z0-9]+/gi, '-').toLowerCase() + '-' + stCat.toLowerCase();
+  shareCanvas(cv, fname, txt, 'Stats de l\'équipe');
+};
 
 SCREENS.palmares = () => {
   const ss = seasons(), pid = suiviId(), cs = reg('saison');
@@ -813,7 +842,7 @@ function playersTable(P, opts) {
 ACT.palSort = (el, d) => { if (PAL.k === d.k) PAL.dir = -PAL.dir; else { PAL.k = d.k; PAL.dir = d.k === 'nom' ? 1 : -1; } render(); };
 ACT.palTSeason = (el, d) => { PAL.sid = d.id; render(); };
 ACT.palCat = (el, d) => { if (PCATS[d.k]) { PAL.cat = d.k; PAL.k = PCATS[d.k].def; PAL.dir = -1; render(); } };
-ACT.palSeason = (el, d) => { NAV = [{ s: 'list', p: { sid: d.id } }]; render(); };
+ACT.palSeason = (el, d) => { go('list', { sid: d.id }); };
 ACT.palTab = (el, d) => { PAL.tab = ['badges', 'team'].includes(d.t) ? d.t : 'pal'; render(); };
 ACT.palBView = (el, d) => { PAL.bview = d.v === 'all' ? 'all' : 'player'; render(); };
 ACT.palBPick = (el, d) => {
@@ -2059,7 +2088,7 @@ function openLiveDeepLink() {
     if (!m) return false;
     INIT_LIVE_MID = ''; INIT_LINK = null;
     NAV = [{ s: 'home', p: {} }, { s: m.statut === 'en_cours' ? 'livescore' : 'match', p: { mid: m.id, t: m.statut === 'en_cours' ? 'direct' : 'tl' } }];
-    try { history.replaceState({ n: 1 }, ''); history.pushState({ n: 2 }, ''); } catch (e) {}
+    try { history.replaceState({ guard: 1 }, ''); history.pushState({ app: 1 }, ''); } catch (e) {}
     render();
     return true;
   }
@@ -2068,28 +2097,28 @@ function openLiveDeepLink() {
     if (!e) return false;
     INIT_LINK = null;
     NAV = [{ s: 'home', p: {} }, { s: 'event', p: { eid: e.id } }];
-    try { history.replaceState({ n: 1 }, ''); history.pushState({ n: 2 }, ''); } catch (e) {}
+    try { history.replaceState({ guard: 1 }, ''); history.pushState({ app: 1 }, ''); } catch (e) {}
     render();
     return true;
   }
   if (lnk.type === 'fiche' && player(lnk.id)) {
     INIT_LINK = null;
     NAV = [{ s: 'home', p: {} }, { s: 'fiche', p: { pid: lnk.id } }];
-    try { history.replaceState({ n: 1 }, ''); history.pushState({ n: 2 }, ''); } catch (e) {}
+    try { history.replaceState({ guard: 1 }, ''); history.pushState({ app: 1 }, ''); } catch (e) {}
     render();
     return true;
   }
   if (lnk.type === 'props' && isAdmin()) {
     INIT_LINK = null;
     NAV = [{ s: 'home', p: {} }, { s: 'props', p: {} }];
-    try { history.replaceState({ n: 1 }, ''); history.pushState({ n: 2 }, ''); } catch (e) {}
+    try { history.replaceState({ guard: 1 }, ''); history.pushState({ app: 1 }, ''); } catch (e) {}
     render();
     return true;
   }
   if (lnk.type === 'parents' && isAdmin()) {
     INIT_LINK = null;
     NAV = [{ s: 'home', p: {} }, { s: 'settings', p: {} }, { s: 'parents', p: {} }];
-    try { history.replaceState({ n: 1 }, ''); history.pushState({ n: 2 }, ''); } catch (e) {}
+    try { history.replaceState({ guard: 1 }, ''); history.pushState({ app: 1 }, ''); } catch (e) {}
     render();
     return true;
   }
@@ -2097,7 +2126,7 @@ function openLiveDeepLink() {
 }
 (function boot() {
   rebuildDb();
-  try { history.replaceState({ n: 1 }, ''); } catch (e) {}
+  try { history.replaceState({ guard: 1 }, ''); history.pushState({ app: 1 }, ''); } catch (e) {}
   if (!openLiveDeepLink()) render();
   if (API_URL && CODE) {
     flush();

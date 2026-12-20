@@ -1,18 +1,42 @@
 /* Dans la Lucarne : navigation, accueil, rencontres, matchs, composition, direct */
 'use strict';
-let NAV = [{ s: 'home', p: {} }];
+let NAV = [{ s: 'home', p: {} }], TAB_HIST = [];
 const cur = () => NAV[NAV.length - 1];
+function pushHistGuard() { try { history.pushState({ app: 1 }, ''); } catch (e) {} }
 function go(s, p, opt) {
   opt = opt || {};
   if (opt.replace) NAV[NAV.length - 1] = { s, p: p || {} };
-  else { NAV.push({ s, p: p || {} }); try { history.pushState({ n: NAV.length }, ''); } catch (e) {} }
+  else { NAV.push({ s, p: p || {} }); pushHistGuard(); }
   render(); window.scrollTo(0, 0);
 }
-function back() { if (NAV.length > 1) history.back(); else go('home', {}, { replace: true }); }
-function tab(s) { NAV = [{ s, p: {} }]; render(); window.scrollTo(0, 0); }
+function back() {
+  const sh = $('#sheet');
+  if (sh && !sh.hidden) { sh.hidden = true; sh.innerHTML = ''; render(); return; }
+  if (NAV.length > 1 || TAB_HIST.length > 0) {
+    if (NAV.length > 1) NAV.pop();
+    else NAV = TAB_HIST.pop();
+    render(); window.scrollTo(0, 0);
+    return;
+  }
+  if (cur().s !== 'home') { NAV = [{ s: 'home', p: {} }]; render(); window.scrollTo(0, 0); }
+}
+function tab(s) {
+  if (NAV.length > 1 || cur().s !== s) {
+    TAB_HIST.push(NAV.map(x => ({ s: x.s, p: Object.assign({}, x.p) })));
+    if (TAB_HIST.length > 20) TAB_HIST.shift();
+    pushHistGuard();
+  }
+  NAV = [{ s, p: {} }];
+  render(); window.scrollTo(0, 0);
+}
 window.addEventListener('popstate', () => {
-  const sh = $('#sheet'); if (!sh.hidden) { sh.hidden = true; sh.innerHTML = ''; }
-  if (NAV.length > 1) { NAV.pop(); render(); }
+  const sh = $('#sheet');
+  if (sh && !sh.hidden) { sh.hidden = true; sh.innerHTML = ''; pushHistGuard(); return; }
+  if (NAV.length > 1) { NAV.pop(); render(); return; }
+  if (TAB_HIST.length > 0) { NAV = TAB_HIST.pop(); render(); return; }
+  if (cur().s !== 'home') { NAV = [{ s: 'home', p: {} }]; render(); pushHistGuard(); return; }
+  pushHistGuard();
+  toast('Déjà sur l\'accueil');
 });
 
 const SCREENS = {}, ACT = {};
