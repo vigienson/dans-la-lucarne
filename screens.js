@@ -394,7 +394,7 @@ ACT.advToggle = (el, d) => { ADV_ST.open = ADV_ST.open === d.k ? '' : d.k; rende
 SCREENS.list = p => {
   const ss = seasons(), sid = p.sid || reg('saison'), f = p.f || 'all', S = DB.Saisons[sid] || curSeason();
   const evs = eventsOf(sid).filter(e => f === 'all' || e.type === f);
-  let h = topBar('Rencontres', 'Saison ' + (S.libelle || ''));
+  let h = topBar('Rencontres', 'Saison ' + (S.libelle || ''), { right: '<button type="button" class="chip' + (f === 'adv' ? ' on' : '') + '" style="min-height:34px;font-size:12.5px;padding:0 11px" data-a="listFilter" data-f="' + (f === 'adv' ? 'all' : 'adv') + '">' + (f === 'adv' ? '← Rencontres' : '⚔️ Adversaires') + '</button>' });
   h += '<div class="main">';
   if (ss.length > 1) h += '<div class="scroll-x">' + ss.map(s => '<button type="button" class="chip' + (s.id === sid ? ' on' : '') + '" data-a="listSeason" data-id="' + s.id + '">' + esc(s.libelle) + '</button>').join('') + '</div>';
   h += '<div class="scroll-x" role="group" aria-label="Filtrer">' + [['all', 'Tous'], ['amical', 'Amicaux'], ['plateau', 'Plateaux'], ['tournoi', 'Tournois'], ['adv', '⚔️ Adversaires']].map(x =>
@@ -500,7 +500,7 @@ SCREENS.new = p => {
   h += '<div class="main">';
   h += '<div class="seg" role="group" aria-label="Type de rencontre">' + ['amical', 'plateau', 'tournoi'].map(x => '<button type="button" class="' + (x === t ? 'on' : '') + '" data-a="newType" data-t="' + x + '">' + TYPE_LBL[x] + '</button>').join('') + '</div>';
   h += '<div class="field"><label for="nTitre">' + (t === 'amical' ? 'Équipe adverse' : t === 'plateau' ? 'Titre du plateau' : 'Titre du tournoi') + '</label><input id="nTitre" class="inp" name="titre" value="' + esc(f.titre) + '"' + (t === 'amical' ? ' list="newAdvList"' : '') + ' placeholder="' + (t === 'amical' ? 'ex. US Plaine' : t === 'plateau' ? 'ex. Plateau de Rivière' : 'ex. Tournoi d\'automne') + '" autocomplete="off">' + (t === 'amical' ? advDatalistHtml('newAdvList') + '<div id="newH2h" style="margin-top:4px">' + h2hBannerHtml(f.titre) + '</div>' : '') + '</div>';
-  if (t === 'amical') h += catPickerHtml(f.cat || '', 'newCat', reg('saison'));
+  if (t === 'amical') h += catPickerHtml(f.cat !== undefined ? f.cat : ('U' + seasonAgeNum(reg('saison'))), 'newCat', reg('saison'));
   h += '<div class="row"><div class="field" style="flex:1"><label for="nDate">Date</label><input id="nDate" type="date" class="inp" name="date" value="' + esc(f.date) + '"></div><div class="field" style="flex:1"><label for="nHeure">Heure</label><input id="nHeure" type="time" class="inp" name="heure" value="' + esc(f.heure) + '"></div></div>';
   h += '<div class="field"><span class="flab">Lieu</span><div class="chips">' + Object.keys(LIEU_LBL).map(k => '<button type="button" class="chip' + (f.lieu === k ? ' on' : '') + '" data-a="newLieu" data-k="' + k + '">' + LIEU_LBL[k] + '</button>').join('') + '</div></div>';
   h += '<div class="field"><span class="flab">Format de jeu</span><div class="row">' + [['5', 'futsal, U7-U9'], ['8', 'U10-U13'], ['11', 'grand terrain']].map(x => '<button type="button" class="fmt' + (f.format === x[0] ? ' on' : '') + '" data-a="newFmt" data-k="' + x[0] + '"><b>à ' + x[0] + '</b><span>' + x[1] + '</span></button>').join('') + '</div></div>';
@@ -541,7 +541,7 @@ ACT.newCreate = () => {
   const e = { id: uid('R'), saison: reg('saison'), type: t, titre: f.titre, orga: t === 'tournoi' && f.orga ? f.orga : null, date: f.date || todayIso(), heure: f.heure, lieu: f.lieu, format: f.format, duree: mtMin ? (mtN === 2 ? '2 × ' + mtMin + ' min' : mtMin + ' min') : (mtN === 1 ? '1 mi-temps' : ''), mitemps: mtN + 'x' + (mtMin || ''), tab: t === 'tournoi' ? !!f.tab : false, statut: 'en_cours', creeLe: nowIso() };
   const ops = [put('Rencontres', e)];
   if (t === 'amical') {
-    const m = newMatch(e, f.titre, '', f.format, formId, f.cat || '');
+    const m = newMatch(e, f.titre, '', f.format, formId, f.cat !== undefined ? f.cat : ('U' + seasonAgeNum(reg('saison'))));
     ops.push(put('Matchs', m)); commit(ops);
     go('compo', { mid: m.id }, { replace: true });
   } else { commit(ops); go('event', { eid: e.id }, { replace: true }); }
@@ -711,15 +711,16 @@ function matchSheet(e, stayPool) {
   const initForm = last ? formationOf(last) : LS.get('lastForm_' + initFmt, defaultFormation(initFmt));
   const ph = e.type === 'tournoi' ? (stayPool ? 'Poule' : nextPhase(e)) : '';
   const grp = ph === 'Poule' && last && last.phase && last.phase.includes(' · ') ? last.phase.split(' · ')[1] : '';
+  const defCat = 'U' + seasonAgeNum(e.saison);
   let h = '<h2>Nouveau match</h2><div class="field"><label for="amAdv">Adversaire</label><input id="amAdv" class="inp" list="amAdvList" autocomplete="off" placeholder="ex. AS Colline">' + advDatalistHtml('amAdvList') + '<div id="amH2h" style="margin-top:4px"></div></div>';
-  h += catPickerHtml('', 'amCat', e.saison);
+  h += catPickerHtml(defCat, 'amCat', e.saison);
   if (e.type === 'tournoi') h += phaseFields(e, ph, grp, 'am');
   h += '<div class="field"><span class="flab">Format</span><div class="chips" id="amFmt">' + ['5', '8', '11'].map(x => '<button type="button" class="chip' + (x === initFmt ? ' on' : '') + '" data-k="' + x + '">à ' + x + '</button>').join('') + '</div></div>';
   h += '<div class="field"><span class="flab">📐 Formation</span><div class="chips" id="amForm"></div><p class="mu" id="amFormDesc" style="margin-top:2px"></p></div>';
   h += '<div class="row"><button type="button" class="btn2" data-a="sheetClose">Annuler</button><button type="button" class="btn" id="amOk">Choisir les joueurs</button></div>';
   openSheet(h);
   const getFmtForm = bindSheetFormPicker($('#amFmt'), $('#amForm'), $('#amFormDesc'), initFmt, initForm);
-  const getCat = bindCatPicker($('#amCat'), '');
+  const getCat = bindCatPicker($('#amCat'), defCat);
   const inpAdv = $('#amAdv'), boxH2h = $('#amH2h');
   if (inpAdv && boxH2h) inpAdv.oninput = () => { boxH2h.innerHTML = h2hBannerHtml(inpAdv.value); };
   $('#amOk').onclick = () => {
