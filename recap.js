@@ -244,15 +244,20 @@
 
     /* Placement des cartes FUT avec badges ⚽ / 👟 flottants sur le bord droit (agrandies quand Sans La Rédac) */
     const bigMode = !R.showRedac;
-    const rowYSet = new Set(ps.map(p => Math.round(p.y / 6)));
-    const nRows = Math.max(1, rowYSet.size);
-    const maxPerRow = ps.reduce((acc, p) => {
-      const cnt = ps.filter(q => Math.abs(q.y - p.y) <= 6).length;
-      return Math.max(acc, cnt);
-    }, 1);
+    /* Regroupement des rangées tactiques (tolérance 10 % pour garder le losange 1-2-1 sur 3 rangées) */
+    const rowCenters = [];
+    ps.map(p => p.y).sort((a, b) => a - b).forEach(y => {
+      const hit = rowCenters.find(rc => Math.abs(rc.avg - y) <= 10);
+      if (hit) { hit.ys.push(y); hit.avg = hit.ys.reduce((a, b) => a + b, 0) / hit.ys.length; }
+      else rowCenters.push({ ys: [y], avg: y });
+    });
+    const rowOf = y => rowCenters.findIndex(rc => rc.ys.includes(y));
+    const nRows = Math.max(1, rowCenters.length);
+    const maxPerRow = rowCenters.reduce((acc, rc) => Math.max(acc, rc.ys.length), 1);
     const ratio = 534 / 380;
-    const pillReserve = bigMode ? (nRows >= 5 ? 30 : nRows === 4 ? 38 : 48) : (nRows >= 5 ? 24 : 34);
-    const maxHByRows = ((ph - (bigMode ? 96 : 92)) / nRows - pillReserve);
+    const tight3 = bigMode && nRows === 3 && ph < 1200;
+    const pillReserve = bigMode ? (nRows >= 5 ? 30 : nRows === 4 ? 38 : (tight3 ? 44 : 48)) : (nRows >= 5 ? 24 : 34);
+    const maxHByRows = ((ph - (bigMode ? (tight3 ? 74 : 96) : 92)) / nRows - pillReserve);
     const maxWByCols = bigMode
       ? ((pw - 64) / Math.max(1, maxPerRow)) - (maxPerRow >= 4 ? 34 : 92)
       : ((pw - 96) / Math.max(1, maxPerRow)) - (maxPerRow >= 4 ? 26 : 42);
@@ -264,8 +269,13 @@
 
     /* Zone interne utile sous les pilules du haut */
     const innerTop = ly + (bigMode ? 48 : 46), innerH = lh - (bigMode ? 62 : 56);
+    const lfsEst = bigMode ? Math.max(16, Math.min(23, Math.round(cw * .108))) : 17;
+    const pillHEst = Math.round(lfsEst * 1.48) + 6;
+    const cyTopTight = ly + 48 + ch / 2;
+    const cyBotTight = ly + lh - 10 - pillHEst - ch / 2;
     ps.forEach(p => {
-      const rowCnt = ps.filter(q => Math.abs(q.y - p.y) <= 6).length;
+      const ri = rowOf(p.y);
+      const rowCnt = ri >= 0 ? rowCenters[ri].ys.length : 1;
       let adjX = p.x;
       if (bigMode && rowCnt === 3) {
         if (p.x <= 25) adjX = 14.2;
@@ -273,7 +283,12 @@
         else adjX = 48.8;
       }
       const cx = lx + lw * (adjX / 100);
-      const cy = innerTop + innerH * (p.y / 100) - (bigMode ? (nRows <= 3 ? 16 : 10) : 8);
+      let cy = innerTop + innerH * (p.y / 100) - (bigMode ? (nRows <= 3 ? 16 : 10) : 8);
+      if (tight3 && ri >= 0) {
+        const dyDiamond = p.y - rowCenters[ri].avg; // conserve le léger décroché du losange 1-2-1
+        const baseCy = ri === 0 ? cyTopTight : ri === 2 ? cyBotTight : (cyTopTight + cyBotTight) / 2;
+        cy = baseCy + Math.max(-10, Math.min(10, dyDiamond * 2.5));
+      }
       const cardX = cx - cw / 2, cardY = cy - ch / 2;
 
       /* Carte FUT avec ombre portée nette */
@@ -630,15 +645,17 @@
   }
 
   /* ---------- panneau Score + Buteurs/Passeurs centrés (Match seul) ---------- */
-  function drawMatchScoreboard(x, R, py) {
+  function drawMatchScoreboard(x, R, py, compact) {
     const m = R.matches[0];
     const scorers = (R.matchScorers || []).slice(0, 5);
     const assisters = R.matchAssisters || [];
     const totPd = assisters.reduce((a, it) => a + it.count, 0);
     const hasGoals = scorers.length > 0;
     const scRows = hasGoals ? scorers.length : 1;
-    const rowH = scRows >= 5 ? 27 : 31;
-    const ph = 186 + scRows * rowH + (totPd > 0 ? 46 : 16);
+    const rowH = compact ? (scRows >= 5 ? 23 : 26) : (scRows >= 5 ? 27 : 31);
+    const hdrH = compact ? 148 : 186;
+    const footH = totPd > 0 ? (compact ? 38 : 46) : (compact ? 12 : 16);
+    const ph = hdrH + scRows * rowH + footH;
 
     panel(x, PAD, py, CW, ph, 24);
     x.save();
@@ -649,38 +666,39 @@
     const leftX = PAD + CW * .26, rightX = PAD + CW * .74;
 
     x.textAlign = 'center'; x.textBaseline = 'alphabetic';
-    x.fillStyle = '#F5C542'; fit(x, clubName, CW * .42, 32, '800', F9);
-    x.fillText(clubName, leftX, py + 52);
-    x.fillStyle = '#FF786E'; fit(x, oppName, CW * .42, 32, '800', F9);
-    x.fillText(oppName, rightX, py + 52);
+    x.fillStyle = '#F5C542'; fit(x, clubName, CW * .42, compact ? 28 : 32, '800', F9);
+    x.fillText(clubName, leftX, py + (compact ? 40 : 52));
+    x.fillStyle = '#FF786E'; fit(x, oppName, CW * .42, compact ? 28 : 32, '800', F9);
+    x.fillText(oppName, rightX, py + (compact ? 40 : 52));
 
-    x.font = '900 116px ' + F9;
-    x.fillStyle = '#FFFFFF'; x.fillText(String(m.p), leftX, py + 158);
-    x.fillStyle = m.c > 0 ? '#FF786E' : '#FFFFFF'; x.fillText(String(m.c), rightX, py + 158);
-    x.fillStyle = 'rgba(200,214,240,.52)'; x.font = '800 66px ' + F9; x.fillText('–', W / 2, py + 138);
+    x.font = '900 ' + (compact ? 98 : 116) + 'px ' + F9;
+    x.fillStyle = '#FFFFFF'; x.fillText(String(m.p), leftX, py + (compact ? 125 : 158));
+    x.fillStyle = m.c > 0 ? '#FF786E' : '#FFFFFF'; x.fillText(String(m.c), rightX, py + (compact ? 125 : 158));
+    x.fillStyle = 'rgba(200,214,240,.52)'; x.font = '800 ' + (compact ? 58 : 66) + 'px ' + F9; x.fillText('–', W / 2, py + (compact ? 110 : 138));
     if (m.tab) {
-      x.fillStyle = '#F5C542'; x.font = '800 21px ' + F9;
-      x.fillText('TAB ' + m.tab, W / 2, py + 168);
+      x.fillStyle = '#F5C542'; x.font = '800 ' + (compact ? 19 : 21) + 'px ' + F9;
+      x.fillText('TAB ' + m.tab, W / 2, py + (compact ? 134 : 168));
     }
 
     /* Séparateur doux */
+    const sepY = py + (compact ? 140 : 178);
     x.strokeStyle = 'rgba(255,255,255,.09)'; x.lineWidth = 1.5;
-    x.beginPath(); x.moveTo(PAD + 34, py + 178); x.lineTo(PAD + CW - 34, py + 178); x.stroke();
+    x.beginPath(); x.moveTo(PAD + 34, sepY); x.lineTo(PAD + CW - 34, sepY); x.stroke();
 
     /* Buteurs & minutes centrés autour du ballon (signature FUT 5V5) */
-    const listTop = py + 194;
+    const listTop = py + (compact ? 150 : 194);
     if (hasGoals) {
       const midY = listTop + (scRows * rowH) / 2 - 2;
-      drawBall(x, W / 2, midY, 17);
+      drawBall(x, W / 2, midY, compact ? 15 : 17);
       scorers.forEach((sc, i) => {
         const y = listTop + i * rowH + rowH / 2;
         const leftTxt = sc.name + (sc.csc ? ' (CSC)' : '') + (sc.count > 1 ? ' ×' + sc.count : '');
         const rightTxt = sc.mins.length ? sc.mins.join(' · ') : (sc.count > 1 ? sc.count + ' buts' : '1 but');
         x.textBaseline = 'middle';
-        x.textAlign = 'right'; x.fillStyle = '#F2F6FF'; x.font = '600 21px ' + FB;
-        x.fillText(leftTxt, W / 2 - 34, y);
-        x.textAlign = 'left'; x.fillStyle = '#9EB4DD'; x.font = '500 20px ' + FB;
-        x.fillText(rightTxt, W / 2 + 34, y);
+        x.textAlign = 'right'; x.fillStyle = '#F2F6FF'; x.font = '600 ' + (compact ? 20 : 21) + 'px ' + FB;
+        x.fillText(leftTxt, W / 2 - 32, y);
+        x.textAlign = 'left'; x.fillStyle = '#9EB4DD'; x.font = '500 ' + (compact ? 19 : 20) + 'px ' + FB;
+        x.fillText(rightTxt, W / 2 + 32, y);
       });
     } else {
       x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#C4D4EE'; x.font = '500 22px ' + FB;
@@ -689,22 +707,22 @@
 
     /* Ligne des passeurs autour de la chaussure */
     if (totPd > 0) {
-      const pyBoot = listTop + scRows * rowH + 22;
-      drawBoot(x, W / 2, pyBoot, 15);
+      const pyBoot = listTop + scRows * rowH + (compact ? 18 : 22);
+      drawBoot(x, W / 2, pyBoot, compact ? 13.5 : 15);
       const psNames = assisters.map(a => a.name + (a.count > 1 ? ' ×' + a.count : '')).join(' · ');
       x.textBaseline = 'middle';
-      x.textAlign = 'right'; x.fillStyle = '#E4EDFC'; x.font = '600 20px ' + FB;
-      x.fillText(trunc(x, psNames, CW / 2 - 60), W / 2 - 34, pyBoot);
-      x.textAlign = 'left'; x.fillStyle = '#9EB4DD'; x.font = '500 20px ' + FB;
-      x.fillText(totPd + ' passe' + (totPd > 1 ? 's' : '') + ' décisive' + (totPd > 1 ? 's' : ''), W / 2 + 34, pyBoot);
+      x.textAlign = 'right'; x.fillStyle = '#E4EDFC'; x.font = '600 ' + (compact ? 19 : 20) + 'px ' + FB;
+      x.fillText(trunc(x, psNames, CW / 2 - 58), W / 2 - 32, pyBoot);
+      x.textAlign = 'left'; x.fillStyle = '#9EB4DD'; x.font = '500 ' + (compact ? 19 : 20) + 'px ' + FB;
+      x.fillText(totPd + ' passe' + (totPd > 1 ? 's' : '') + ' décisive' + (totPd > 1 ? 's' : ''), W / 2 + 32, pyBoot);
     }
     x.restore();
     return py + ph;
   }
 
   /* ---------- panneau Momentum (Match seul, fidèle à FUT 5V5) ---------- */
-  function drawMomentumPanel(x, R, py) {
-    const ph = 148;
+  function drawMomentumPanel(x, R, py, compact) {
+    const ph = compact ? 116 : 148;
     panel(x, PAD, py, CW, ph, 22);
     const mom = R.momentum || { vals: [], len: 20, ht: 0, goals: [] };
     const m = R.matches[0] || {};
@@ -713,12 +731,12 @@
 
     x.save();
     x.textAlign = 'left'; x.textBaseline = 'alphabetic';
-    x.font = 'italic 900 28px ' + F9; x.fillStyle = '#FFFFFF';
-    x.fillText('Momentum', PAD + 26, py + 38);
-    x.textAlign = 'right'; x.font = '500 19px ' + FB; x.fillStyle = '#9EB4DD';
-    x.fillText(clubName + ' en haut · ' + oppName + ' en bas', PAD + CW - 26, py + 36);
+    x.font = 'italic 900 ' + (compact ? 25 : 28) + 'px ' + F9; x.fillStyle = '#FFFFFF';
+    x.fillText('Momentum', PAD + 26, py + (compact ? 31 : 38));
+    x.textAlign = 'right'; x.font = '500 ' + (compact ? 17.5 : 19) + 'px ' + FB; x.fillStyle = '#9EB4DD';
+    x.fillText(clubName + ' en haut · ' + oppName + ' en bas', PAD + CW - 26, py + (compact ? 30 : 36));
 
-    const L = PAD + 28, R0 = PAD + CW - 28, top = py + 58, bot = py + ph - 22;
+    const L = PAD + 28, R0 = PAD + CW - 28, top = py + (compact ? 45 : 58), bot = py + ph - (compact ? 16 : 22);
     const mid = (top + bot) / 2, halfH = (bot - top) / 2 - 4;
     const len = Math.max(10, mom.len || 20);
     const X = t => L + (R0 - L) * (t / len);
@@ -808,10 +826,11 @@
     futBackground(x, R, mood);
     topBar(x, R, R.label);
 
-    const scBot = drawMatchScoreboard(x, R, 112);
-    const momBot = drawMomentumPanel(x, R, scBot + (R.showRedac ? 16 : 18));
+    const compactHdr = !R.showRedac;
+    const scBot = drawMatchScoreboard(x, R, compactHdr ? 104 : 112, compactHdr);
+    const momBot = drawMomentumPanel(x, R, scBot + (compactHdr ? 14 : 16), compactHdr);
 
-    /* Budget vertical : Avec La Rédac ou Sans La Rédac (grand terrain + grandes cartes FUT) */
+    /* Budget vertical : Avec La Rédac ou Sans La Rédac (grand terrain + grandes cartes FUT identiques au plateau) */
     const badgesY = H - 36 - 180; // 1704
     const pitchTag = 'COMPO DU MATCH' + (R.formation ? ' · ' + R.formation : '');
     if (R.showRedac) {
@@ -824,8 +843,8 @@
       drawPitchCompo(x, R, pitchY, pitchH, pitchTag);
       drawRedac(x, R, redacY, redacH, 'La Rédac du match', 6);
     } else {
-      const pitchY = momBot + 20;
-      const pitchH = Math.max(880, badgesY - 22 - pitchY);
+      const pitchY = momBot + 14;
+      const pitchH = Math.max(920, badgesY - 18 - pitchY);
       drawPitchCompo(x, R, pitchY, pitchH, pitchTag);
     }
     drawBadgesBar(x, R, badgesY);
