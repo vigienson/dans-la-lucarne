@@ -13,7 +13,7 @@
 const CODE_ACCES = 'A_CHANGER';   // ← Thomas : remplace A_CHANGER par TON code administrateur (8 caractères minimum, garde-le pour toi)
 
 const APP = 'Dans la Lucarne';
-const VERSION_SCRIPT = '5.2';
+const VERSION_SCRIPT = '5.3';
 const DOSSIER_IMAGES = 'Dans la Lucarne - images';
 
 /* Onglets du Google Sheet et leurs colonnes (la 1re colonne est toujours l'identifiant) */
@@ -182,14 +182,29 @@ function droit_(op, moi, T) {
     if ((op.type !== 'photo' && op.type !== 'proposition') || String(op.data || '').length > 4000000) throw lecture;
     return op;
   }
-  /* V5.9 : un parent peut ajouter, modifier ou recadrer directement la photo de SON enfant (sans validation admin) */
+  /* V5.9.1 : un parent peut modifier la photo, le prénom, le numéro et le poste de SON enfant (sans validation admin) */
   if (op.op === 'put' && op.t === 'Joueurs') {
     const r = op.row || {}, pid = String(r.id || '');
-    if (!pid || (moi.enfants || []).indexOf(pid) < 0) throw new Error('Photo seulement pour ton enfant.');
+    if (!pid || (moi.enfants || []).indexOf(pid) < 0) throw new Error('Modification réservée à ton enfant.');
     const safe = { id: pid };
     if ('photo' in r) safe.photo = r.photo;
     if ('photoCadre' in r) safe.photoCadre = r.photoCadre;
-    if (!('photo' in safe) && !('photoCadre' in safe)) throw lecture;
+    if ('nom' in r) {
+      const nom = String(r.nom == null ? '' : r.nom).trim();
+      if (!nom || nom.length > 60) throw new Error('Prénom invalide.');
+      safe.nom = nom;
+    }
+    if ('numero' in r) {
+      const num = String(r.numero == null ? '' : r.numero).trim();
+      if (!/^\d{0,3}$/.test(num)) throw new Error('Numéro invalide.');
+      safe.numero = num;
+    }
+    if ('poste' in r) {
+      const pos = String(r.poste == null ? '' : r.poste).trim();
+      if (['GB', 'DEF', 'MIL', 'ATT'].indexOf(pos) < 0) throw new Error('Poste invalide.');
+      safe.poste = pos;
+    }
+    if (Object.keys(safe).length <= 1) throw lecture;
     return { op: 'put', t: 'Joueurs', row: safe };
   }
   if (op.op === 'del' && op.t === 'Images') {

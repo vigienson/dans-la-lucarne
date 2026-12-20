@@ -52,10 +52,10 @@ SCREENS.squad = () => {
 };
 ACT.sqView = (el, d) => { SQ.view = d.k; render(); };
 ACT.sqPoste = (el, d) => { SQ.poste = d.k; render(); };
-function playerForm(p) {
+function playerForm(p, parentMode) {
   p = p || {};
-  return '<div class="field"><label for="pfN">Prénom ou nom</label><input id="pfN" class="inp" value="' + esc(p.nom) + '" autocomplete="off"></div>' +
-    '<div class="row"><div class="field" style="flex:1"><label for="pfNum">Numéro</label><input id="pfNum" class="inp" inputmode="numeric" value="' + esc(p.numero) + '"></div>' +
+  return '<div class="field"><label for="pfN">' + (parentMode ? 'Prénom' : 'Prénom ou nom') + '</label><input id="pfN" class="inp" value="' + esc(p.nom) + '" autocomplete="off"' + (parentMode ? ' maxlength="60"' : '') + '></div>' +
+    '<div class="row"><div class="field" style="flex:1"><label for="pfNum">Numéro</label><input id="pfNum" class="inp" inputmode="numeric"' + (parentMode ? ' maxlength="3"' : '') + ' value="' + esc(p.numero) + '"></div>' +
     '<div class="field" style="flex:2"><label for="pfP">Poste</label><select id="pfP" class="inp">' + Object.keys(POSTES).map(k => '<option value="' + k + '"' + (p.poste === k ? ' selected' : '') + '>' + POSTES[k] + '</option>').join('') + '</select></div></div>';
 }
 ACT.addPlayer = () => {
@@ -70,16 +70,24 @@ ACT.addPlayer = () => {
   };
 };
 ACT.editPlayer = () => {
-  const p = player(cur().p.pid), me = p.id === reg('suivi'), adm = isAdmin();
-  openSheet('<h2>Modifier la carte</h2>' + playerForm(p) +
+  const p = player(cur().p.pid); if (!p) return;
+  const mgr = canManage(), mine = isParent() && myKids().includes(p.id);
+  if (!mgr && !mine) return;
+  const me = p.id === reg('suivi'), adm = isAdmin();
+  openSheet('<h2>' + (mgr ? 'Modifier la carte' : 'Modifier mon enfant') + '</h2>' + playerForm(p, !mgr) +
     (adm && !me ? '<button type="button" class="btn2" data-a="setSuivi">' + ICON.star.replace('<svg ', '<svg style="width:18px;height:18px;color:var(--c2)" ') + 'Choisir comme joueur suivi</button>' : '') +
-    (me ? '' : '<button type="button" class="btn2 danger" id="pfDel">Retirer de l\'effectif de la saison</button>') +
+    (mgr && !me ? '<button type="button" class="btn2 danger" id="pfDel">Retirer de l\'effectif de la saison</button>' : '') +
     '<div class="row"><button type="button" class="btn2" data-a="sheetClose">Annuler</button><button type="button" class="btn" id="pfOk">Enregistrer</button></div>');
   $('#pfOk').onclick = () => {
-    const nom = $('#pfN').value.trim(); if (!nom) return toast('Le nom est vide.');
-    commit([put('Joueurs', { id: p.id, nom, numero: $('#pfNum').value.trim(), poste: $('#pfP').value })]); closeSheet();
+    const nom = $('#pfN').value.trim(); if (!nom) return toast(mgr ? 'Le nom est vide.' : 'Le prénom est vide.');
+    const numero = $('#pfNum').value.trim(), poste = $('#pfP').value;
+    if (!mgr && !/^\d{0,3}$/.test(numero)) return toast('Numéro invalide (chiffres uniquement).');
+    if (!POSTES[poste]) return toast('Poste invalide.');
+    commit([put('Joueurs', { id: p.id, nom, numero, poste })]); closeSheet();
+    if (!mgr) toast('Fiche de ' + nom + ' mise à jour !');
   };
-  if (!me) $('#pfDel').onclick = () => {
+  const delBtn = $('#pfDel');
+  if (mgr && !me && delBtn) delBtn.onclick = () => {
     const S = curSeason();
     commit([put('Saisons', { id: S.id, effectif: (S.effectif || []).filter(x => x !== p.id) })]);
     $('#sheet').hidden = true; toast(p.nom + ' retiré (ses stats restent dans les matchs joués)'); back();
@@ -99,7 +107,7 @@ SCREENS.fiche = p => {
   const S = curSeason(), t = p.t || 'res', sid = p.sid || S.id, mgr = canManage(), adm = isAdmin(), kids = isParent() ? myKids() : [];
   const mine = kids.includes(pl.id);
   const rightBtns = '<div style="display:flex;gap:6px"><button type="button" class="ib" data-a="shareFiche" aria-label="Partager la fiche">' + ICON.share + '</button>' +
-    (mgr ? '<button type="button" class="ib" data-a="editPlayer" aria-label="Modifier la carte">' + ICON.edit + '</button>' : '') + '</div>';
+    ((mgr || mine) ? '<button type="button" class="ib" data-a="editPlayer" aria-label="Modifier la carte">' + ICON.edit + '</button>' : '') + '</div>';
   let h = topBar(pl.nom + (pl.numero ? ' · n°' + pl.numero : ''), posteLbl(pl.poste) + (mine ? ' · mon fils' : ''), { back: true, right: rightBtns });
   h += '<div class="main">';
   h += '<div style="align-self:center">' + cardCv(pl.id, .6, true) + '</div>';
@@ -112,7 +120,8 @@ SCREENS.fiche = p => {
     if (adm && pl.id !== reg('suivi')) h += '<button type="button" class="btn2" data-a="setSuivi">' + ICON.star.replace('<svg ', '<svg style="width:18px;height:18px;color:var(--c2)" ') + 'Choisir comme joueur suivi</button>';
   } else if (mine) {
     h += '<div class="row"><button type="button" class="btn2" data-a="propPhoto">' + ICON.cam + (pl.photo ? 'Changer la photo' : 'Ajouter une photo') + '</button>' + (pl.photo ? '<button type="button" class="btn2" data-a="propEdit" style="flex:none;width:auto">Recadrer</button>' : '') + '</div>' +
-      '<p class="mu" style="text-align:center">La photo s\'affiche tout de suite sur la carte de ton enfant.</p>';
+      '<button type="button" class="btn2" data-a="editPlayer">' + ICON.edit + 'Modifier prénom, numéro ou poste</button>' +
+      '<p class="mu" style="text-align:center">Les modifications s\'appliquent tout de suite sur la carte de ton enfant.</p>';
   } else if (isParent() && kids.length < 2) h += '<button type="button" class="chip" style="align-self:center" data-a="kidAdd">C\'est mon fils</button>';
   h += '<div class="seg" role="tablist"><button type="button" class="' + (t === 'res' ? 'on' : '') + '" data-a="fTab" data-t="res">Résumé</button><button type="button" class="' + (t === 'det' ? 'on' : '') + '" data-a="fTab" data-t="det">Par type et saison</button></div>';
   h += '<div class="scroll-x">' + seasons().map(x => '<button type="button" class="chip' + (x.id === sid ? ' on' : '') + '" data-a="fSeason" data-id="' + x.id + '">' + esc(x.libelle) + '</button>').join('') + '<button type="button" class="chip' + (sid === '*' ? ' on' : '') + '" data-a="fSeason" data-id="*">Carrière</button></div>';
