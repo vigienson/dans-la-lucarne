@@ -1504,7 +1504,10 @@ function recapData(e, mid) {
   const smallCard = k => {
     const cd = cardData(k, false); let cv = SMALL_CARDS.get(cd._k);
     if (!cv) { cv = document.createElement('canvas'); try { PFT_CARDS.drawCard(cv, cd, .85); } catch (er) {} SMALL_CARDS.set(cd._k, cv); if (SMALL_CARDS.size > 60) SMALL_CARDS.delete(SMALL_CARDS.keys().next().value); }
-    return { cv, k: cd._k };
+    const fond = (cd.fond === 'forme' || cd.fond === 'hof' || cd.fond === 'marbre') ? cd.fond : 'or';
+    const sk = (!cd.noSeason && fond === 'or' && cd.season && (cd.season === 'halloween' || cd.season === 'noel' || cd.season === 'nouvelan')) ? cd.season : '';
+    const dark = fond === 'forme' || fond === 'hof' || sk === 'halloween' || sk === 'nouvelan';
+    return { cv, k: cd._k, dark };
   };
   const PO = { GB: 0, DEF: 1, MIL: 2, ATT: 3 };
   const officialButeur = e.type === 'tournoi' && !mid && String(e.distinctions || '').includes('buteur');
@@ -1754,7 +1757,7 @@ function computePitchPlayers(ms, e, ids, line, smallCard, starPid, dom) {
     const xs = xsFor(row.length);
     row.forEach((it, ci) => {
       const c = smallCard(it.id), st = line[it.id] || { b: 0, pd: 0 };
-      out.push({ id: it.id, name: pname(it.id), poste: it.role, label: it.label, x: xs[ci], y: ys[ri] + (it.dy || 0), b: st.b, pd: st.pd, card: c.cv, _k: c.k, star: !!(starPid && it.id === starPid) });
+      out.push({ id: it.id, name: pname(it.id), poste: it.role, label: it.label, x: xs[ci], y: ys[ri] + (it.dy || 0), b: st.b, pd: st.pd, card: c.cv, _k: c.k, dark: !!c.dark, star: !!(starPid && it.id === starPid) });
     });
   });
   return out;
