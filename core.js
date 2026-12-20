@@ -1,6 +1,6 @@
 /* Dans la Lucarne : données, synchronisation avec le Google Sheet, outils communs */
 'use strict';
-const VERSION_APP = '5.9.1';
+const VERSION_APP = '6.0';
 const API_URL = ((window.PFT_CONFIG || {}).apiUrl || '').trim();
 const TABLES = ['Reglages', 'Saisons', 'Joueurs', 'Rencontres', 'Matchs', 'Buts', 'Images', 'Parents', 'Propositions'];
 
@@ -68,7 +68,7 @@ const isCoach = () => userRole() === 'coach';
 const isAdmin = () => userRole() === 'admin';
 const canManage = () => isAdmin() || isCoach();
 /* actions permises en consultation parent (les autres sont cachées et bloquées ; le script refuse aussi) */
-const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'listFilter', 'listSeason', 'mTab', 'openEvent', 'openMatch', 'openLiveScore', 'lsTab', 'lsRefresh', 'lsSound', 'lsWake', 'lsReplay', 'lsAudioUnlock', 'palSeason', 'palSort', 'palTSeason', 'palCat', 'palTab', 'palBView', 'palBPick', 'palBInfo', 'palBStep', 'palBList', 'shareImg', 'shareTxt', 'shareCompo', 'shareFiche', 'recapRedac', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'medOpen', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'propEdit', 'editPlayer', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut', 'themeToggle', 'seasonOptOut', 'seasonBarClose', 'seasonBarGo', 'cView', 'sqView', 'sqPoste', 'playMatchHl', 'playEventHl', 'redacOpen', 'redacShare', 'pushEnable', 'pushDisable', 'pushTest', 'pushDismiss', 'pushGuide', 'pushXiaomi']);
+const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'listFilter', 'listSeason', 'advCat', 'advSort', 'advToggle', 'mTab', 'openEvent', 'openMatch', 'openLiveScore', 'lsTab', 'lsRefresh', 'lsSound', 'lsWake', 'lsReplay', 'lsAudioUnlock', 'palSeason', 'palSort', 'palTSeason', 'palCat', 'palTab', 'stCat', 'palBView', 'palBPick', 'palBInfo', 'palBStep', 'palBList', 'shareImg', 'shareTxt', 'shareCompo', 'shareFiche', 'recapRedac', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'medOpen', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'propEdit', 'editPlayer', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut', 'themeToggle', 'seasonOptOut', 'seasonBarClose', 'seasonBarGo', 'cView', 'sqView', 'sqPoste', 'playMatchHl', 'playEventHl', 'redacOpen', 'redacShare', 'pushEnable', 'pushDisable', 'pushTest', 'pushDismiss', 'pushGuide', 'pushXiaomi']);
 const RO_SCREENS = new Set(['home', 'list', 'event', 'match', 'live', 'livescore', 'squad', 'fiche', 'palmares', 'settings', 'welcome', 'acces']);
 /* écrans et actions réservés exclusivement à l'administrateur (refusés au Coach comme au Parent) */
 const ADMIN_ONLY_SCREENS = new Set(['setup', 'endSeason', 'parents', 'props', 'themes']);
@@ -909,6 +909,236 @@ function matchGkPassages(m) {
   });
   Object.values(byPid).forEach(o => { o.cs = o.ga === 0; });
   return byPid;
+}
+/* V6.0 (F) : temps de jeu cumulé par joueur (champ / gardien / banc) sur un match */
+function matchPlayTimes(m) {
+  const hist = compoHistOf(m), c = (m && m.compo) || {};
+  const lastH = hist.reduce((a, h) => Math.max(a, num(h.min)), 0);
+  const done = isDone(m);
+  const endMin = done ? matchDurationMin(m) : Math.max(curMinute(m), lastH);
+  const map = {};
+  const ensure = pid => {
+    if (!pid || !player(pid)) return null;
+    if (!map[pid]) map[pid] = { pid, field: 0, gk: 0, bench: 0, total: 0 };
+    return map[pid];
+  };
+  (c.joueurs || []).forEach(ensure);
+  hist.forEach(h => Object.values(h.places || {}).forEach(ensure));
+  for (let i = 0; i < hist.length; i++) {
+    const t0 = num(hist[i].min);
+    const t1 = i + 1 < hist.length ? Math.max(t0, num(hist[i + 1].min)) : Math.max(t0, endMin);
+    const dt = Math.max(0, t1 - t0);
+    const pl = hist[i].places || {};
+    const onPitch = new Set();
+    Object.keys(pl).forEach(slot => {
+      const pid = pl[slot];
+      const o = ensure(pid); if (!o) return;
+      onPitch.add(pid);
+      if (String(slot) === '0') o.gk += dt;
+      else o.field += dt;
+    });
+    Object.keys(map).forEach(pid => { if (!onPitch.has(pid)) map[pid].bench += dt; });
+  }
+  Object.values(map).forEach(o => { o.total = o.field + o.gk; });
+  return { endMin, hasHist: hist.length > 1, byPid: map, list: Object.values(map).sort((a, b) => (b.total - a.total) || String(pname(a.pid)).localeCompare(pname(b.pid))) };
+}
+
+/* ---------- V6.0 (A) : catégories adverses adaptatives, clubs normalisés & face-à-face ---------- */
+function seasonAgeNum(sid) {
+  const s = (sid && DB.Saisons[sid]) || curSeason() || {};
+  const mm = /^U(\d+)/i.exec(String(s.categorie || '').trim());
+  return mm ? +mm[1] : 8;
+}
+function matchCatOptions(sid) {
+  const n = seasonAgeNum(sid);
+  const low = Math.max(6, n - 1);
+  return ['U' + low, 'U' + n, 'U' + (n + 1), 'MIX', 'INT'];
+}
+function matchCatLbl(cat) {
+  const k = String(cat || '').toUpperCase();
+  if (!k) return '';
+  if (k === 'MIX') return 'Mix';
+  if (k === 'INT') return 'Interne';
+  return k;
+}
+function matchCatOf(m) { return String((m && m.compo && m.compo.cat) || '').toUpperCase(); }
+function matchCatClass(cat, sid) {
+  const k = String(cat || '').toUpperCase();
+  if (!k) return '';
+  if (k === 'INT') return 'cat-int';
+  if (k === 'MIX') return 'cat-mix';
+  const m = /^U(\d+)$/.exec(k), n = seasonAgeNum(sid);
+  if (m) {
+    const a = +m[1];
+    if (a > n) return 'cat-up';
+    if (a < n) return 'cat-dn';
+  }
+  return 'cat-eq';
+}
+function matchCatBadge(cat, sid) {
+  const k = String(cat || '').toUpperCase(); if (!k) return '';
+  return '<span class="cat-pill ' + matchCatClass(k, sid) + '">' + esc(matchCatLbl(k)) + '</span>';
+}
+function catPickerHtml(curCat, id, sid) {
+  const opts = matchCatOptions(sid);
+  return '<div class="field"><span class="flab">Niveau adverse <span class="mu" style="font-weight:400">(optionnel)</span></span><div class="chips" id="' + esc(id) + '">' +
+    '<button type="button" class="chip' + (!curCat ? ' on' : '') + '" data-cat="">Standard</button>' +
+    opts.map(k => '<button type="button" class="chip' + (curCat === k ? ' on' : '') + '" data-cat="' + k + '">' + esc(matchCatLbl(k)) + '</button>').join('') +
+    '</div></div>';
+}
+function clubNameOf(raw, cat) {
+  let s = String(raw || '').trim().replace(/\s+/g, ' ');
+  if (!s || s === '?') return 'Adversaire inconnu';
+  s = s.replace(/\s*\([^)]*\)\s*$/g, '').trim();
+  s = s.replace(/\s*[-–]\s*U\d+\s*$/i, '').trim();
+  s = s.replace(/\s+MT\d+\s*$/i, '').trim();
+  s = s.replace(/\s+\d+\s*$/, '').trim();
+  s = s.replace(/\s+[A-C]\s*$/, '').trim();
+  s = s.replace(/\s*-\s+/g, '-');
+  if (String(cat || '').toUpperCase() === 'INT' && !/interne/i.test(s)) return s + ' (Interne)';
+  return s || 'Adversaire inconnu';
+}
+function clubKeyOf(raw) {
+  const s = clubNameOf(raw, '').toLowerCase();
+  if (s === 'adversaire inconnu') return '?';
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
+}
+function h2hForClub(raw, opts) {
+  opts = opts || {};
+  const key = clubKeyOf(raw);
+  if (!key || key === '?') return null;
+  const evs = opts.sid && opts.sid !== '*' ? eventsOf(opts.sid) : rows('Rencontres').filter(e => DB.Saisons[e.saison] && TYPE_LBL[e.type]);
+  const out = { key, label: clubNameOf(raw, opts.cat), mj: 0, v: 0, n: 0, d: 0, bp: 0, bc: 0, matches: [], lastDate: '' };
+  evs.forEach(e => matchesOf(e.id).forEach(m => {
+    if (!isDone(m) || m.id === opts.excludeMid) return;
+    if (opts.cat && opts.cat !== 'all') {
+      const mc = matchCatOf(m);
+      if (opts.cat === 'NOINT' ? mc === 'INT' : opts.cat === 'NONE' ? !!mc : mc !== opts.cat) return;
+    }
+    if (clubKeyOf(m.adversaire) !== key) return;
+    const sc = score(m), r = result(m);
+    out.mj++; out[r.toLowerCase()]++; out.bp += sc.p; out.bc += sc.c;
+    out.matches.push({ e, m, sc, r });
+    if (String(e.date || '') > out.lastDate) out.lastDate = String(e.date || '');
+  }));
+  out.matches.sort((a, b) => String(b.e.date || '').localeCompare(String(a.e.date || '')) || (num(b.m.ordre) - num(a.m.ordre)));
+  return out;
+}
+function knownClubs(sid, catFilter) {
+  const evs = sid && sid !== '*' ? eventsOf(sid) : rows('Rencontres').filter(e => DB.Saisons[e.saison] && TYPE_LBL[e.type]);
+  const map = {};
+  evs.forEach(e => matchesOf(e.id).filter(isDone).forEach(m => {
+    const mc = matchCatOf(m);
+    if (catFilter && catFilter !== 'all') {
+      if (catFilter === 'NOINT' ? mc === 'INT' : catFilter === 'NONE' ? !!mc : mc !== catFilter) return;
+    }
+    const key = clubKeyOf(m.adversaire);
+    if (!key) return;
+    if (!map[key]) map[key] = { key, label: clubNameOf(m.adversaire, mc), rawEx: m.adversaire, mj: 0, v: 0, n: 0, d: 0, bp: 0, bc: 0, matches: [], cats: {}, lastDate: '' };
+    const o = map[key], sc = score(m), r = result(m);
+    o.mj++; o[r.toLowerCase()]++; o.bp += sc.p; o.bc += sc.c;
+    if (mc) o.cats[mc] = (o.cats[mc] || 0) + 1;
+    o.matches.push({ e, m, sc, r });
+    if (String(e.date || '') > o.lastDate) o.lastDate = String(e.date || '');
+  }));
+  Object.values(map).forEach(o => o.matches.sort((a, b) => String(b.e.date || '').localeCompare(String(a.e.date || '')) || (num(b.m.ordre) - num(a.m.ordre))));
+  return Object.values(map);
+}
+function h2hBannerHtml(raw, excludeMid) {
+  const h = h2hForClub(raw, { excludeMid });
+  if (!h || !h.mj) return '';
+  return '<div class="h2h-bar"><span>⚔️ Historique vs <b>' + esc(h.label) + '</b></span><span class="h2h-pills"><b class="v">' + h.v + 'V</b><b class="n">' + h.n + 'N</b><b class="d">' + h.d + 'D</b><span class="mu">' + h.bp + '–' + h.bc + '</span></span></div>';
+}
+function advDatalistHtml(id) {
+  const clubs = knownClubs('*').filter(c => c.key !== '?').sort((a, b) => b.mj - a.mj || a.label.localeCompare(b.label));
+  return '<datalist id="' + esc(id) + '">' + clubs.map(c => '<option value="' + esc(c.label.replace(/\s*\(Interne\)$/, '')) + '">').join('') + '</datalist>';
+}
+
+/* ---------- V6.0 (C) : statistiques globales d'équipe, évolution mensuelle, records & timing buts ---------- */
+function teamAnalytics(sid, catFilter) {
+  const evs = sid === '*' ? rows('Rencontres').filter(e => DB.Saisons[e.saison] && TYPE_LBL[e.type]) : eventsOf(sid);
+  const ms = [];
+  evs.forEach(e => matchesOf(e.id).filter(isDone).forEach(m => {
+    const mc = matchCatOf(m);
+    if (catFilter && catFilter !== 'all') {
+      if (catFilter === 'NOINT' ? mc === 'INT' : catFilter === 'NONE' ? !!mc : mc !== catFilter) return;
+    }
+    ms.push({ e, m, sc: score(m), r: result(m), cat: mc });
+  }));
+  ms.sort((a, b) => String(a.e.date || '').localeCompare(String(b.e.date || '')) || (num(a.m.ordre) - num(b.m.ordre)));
+  const tot = { mj: 0, v: 0, n: 0, d: 0, bp: 0, bc: 0, cs: 0 };
+  const dom = { mj: 0, v: 0, n: 0, d: 0, bp: 0, bc: 0 };
+  const ext = { mj: 0, v: 0, n: 0, d: 0, bp: 0, bc: 0 };
+  const byCat = {};
+  const mMap = {};
+  let maxW = 0, curW = 0, maxU = 0, curU = 0, bestWin = null, worstLoss = null;
+  let maxDur = 0;
+  ms.forEach(x => {
+    const rk = x.r.toLowerCase();
+    tot.mj++; tot[rk]++; tot.bp += x.sc.p; tot.bc += x.sc.c;
+    if (x.sc.c === 0) tot.cs++;
+    const L = x.e.lieu === 'dom' ? dom : ext;
+    L.mj++; L[rk]++; L.bp += x.sc.p; L.bc += x.sc.c;
+    const ck = x.cat || 'NONE';
+    if (!byCat[ck]) byCat[ck] = { key: ck, lbl: ck === 'NONE' ? 'Non précisé' : matchCatLbl(ck), mj: 0, v: 0, n: 0, d: 0, bp: 0, bc: 0 };
+    byCat[ck].mj++; byCat[ck][rk]++; byCat[ck].bp += x.sc.p; byCat[ck].bc += x.sc.c;
+    const mk = String(x.e.date || '').slice(0, 7);
+    if (mk && mk.length === 7) {
+      if (!mMap[mk]) {
+        const dt = new Date(mk + '-15T12:00:00');
+        const lbl = isNaN(dt) ? mk : dt.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '');
+        mMap[mk] = { key: mk, lbl: lbl.charAt(0).toUpperCase() + lbl.slice(1), mj: 0, v: 0, n: 0, d: 0, bp: 0, bc: 0 };
+      }
+      mMap[mk].mj++; mMap[mk][rk]++; mMap[mk].bp += x.sc.p; mMap[mk].bc += x.sc.c;
+    }
+    if (x.r === 'V') { curW++; curU++; }
+    else if (x.r === 'N') { curW = 0; curU++; }
+    else { curW = 0; curU = 0; }
+    if (curW > maxW) maxW = curW;
+    if (curU > maxU) maxU = curU;
+    const diff = x.sc.p - x.sc.c;
+    if (diff > 0 && (!bestWin || diff > bestWin.diff || (diff === bestWin.diff && x.sc.p > bestWin.sc.p))) bestWin = { m: x.m, e: x.e, sc: x.sc, diff };
+    if (diff < 0 && (!worstLoss || diff < worstLoss.diff)) worstLoss = { m: x.m, e: x.e, sc: x.sc, diff };
+    const dm = /^(\d)x(\d*)$/.exec(String(x.e.mitemps || ''));
+    const cfgD = dm && dm[2] ? (+dm[1] || 1) * (+dm[2]) : 12;
+    if (cfgD > maxDur) maxDur = cfgD;
+  });
+  const months = Object.keys(mMap).sort().map(k => {
+    const o = mMap[k];
+    o.avgP = o.mj ? o.bp / o.mj : 0;
+    o.avgC = o.mj ? o.bc / o.mj : 0;
+    return o;
+  });
+  /* Tranches de minutes adaptées au format (à 5 / à 8 / à 11) */
+  const buckets = maxDur > 30
+    ? [['0-10\'', 0, 10], ['11-20\'', 11, 20], ['21-30\'', 21, 30], ['31+\'', 31, 999]]
+    : maxDur > 16
+      ? [['0-5\'', 0, 5], ['6-10\'', 6, 10], ['11-15\'', 11, 15], ['16+\'', 16, 999]]
+      : [['0-3\'', 0, 3], ['4-6\'', 4, 6], ['7-9\'', 7, 9], ['10+\'', 10, 999]];
+  const timing = buckets.map(([lbl, lo, hi]) => ({ lbl, lo, hi, p: 0, c: 0 }));
+  const duoMap = {};
+  let totalPd = 0;
+  ms.forEach(x => goalsOf(x.m.id).forEach(g => {
+    const mn = num(g.minute);
+    if (mn > 0 || String(g.minute) === '0') {
+      const b = timing.find(t => mn >= t.lo && mn <= t.hi) || timing[timing.length - 1];
+      if (g.camp === 'nous') b.p++; else b.c++;
+    }
+    if (g.camp === 'nous' && g.passeur) {
+      totalPd++;
+      if (g.buteur && !g.special && player(g.passeur) && player(g.buteur)) {
+        const dk = g.passeur + '|' + g.buteur;
+        duoMap[dk] = (duoMap[dk] || 0) + 1;
+      }
+    }
+  }));
+  const duos = Object.keys(duoMap).map(k => {
+    const [pId, bId] = k.split('|');
+    return { pass: pId, but: bId, n: duoMap[k] };
+  }).sort((a, b) => b.n - a.n).slice(0, 6);
+  const catOrder = matchCatOptions(sid).concat(['NONE']);
+  const cats = Object.values(byCat).sort((a, b) => (catOrder.indexOf(a.key) < 0 ? 99 : catOrder.indexOf(a.key)) - (catOrder.indexOf(b.key) < 0 ? 99 : catOrder.indexOf(b.key)));
+  return { tot, dom, ext, cats, months, timing, duos, totalPd, streaks: { curW, curU, maxW, maxU, bestWin, worstLoss } };
 }
 function gkStats(sid, pid) {
   return memo('gks|' + sid + '|' + pid, () => {

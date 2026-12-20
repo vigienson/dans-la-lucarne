@@ -614,19 +614,96 @@ function badgesScreenHtml(palSid, pIds) {
   return h;
 }
 
+function teamStatsHtml(sid) {
+  const ss = seasons(), catOpts = matchCatOptions(sid), stCat = PAL.stCat || 'all';
+  const A = teamAnalytics(sid, stCat);
+  let h = '<div class="scroll-x">' + ss.map(s => '<button type="button" class="chip' + (s.id === sid ? ' on' : '') + '" data-a="palTSeason" data-id="' + s.id + '">' + esc(s.libelle) + '</button>').join('') + '<button type="button" class="chip' + (sid === '*' ? ' on' : '') + '" data-a="palTSeason" data-id="*">Toutes</button></div>';
+  h += '<div class="scroll-x">' + [['all', 'Tous'], ['NOINT', 'Hors interne']].concat(catOpts.map(k => [k, matchCatLbl(k)])).map(([k, l]) =>
+    '<button type="button" class="chip' + (stCat === k ? ' on' : '') + '" data-a="stCat" data-k="' + k + '">' + esc(l) + '</button>'
+  ).join('') + '</div>';
+  const T = A.tot;
+  if (!T.mj) return h + '<div class="empty">Aucun match terminé pour cette sélection.</div>';
+  const pctV = Math.round(T.v / T.mj * 100), pctCs = Math.round(T.cs / T.mj * 100);
+  const pdPct = T.bp ? Math.round(A.totalPd / T.bp * 100) : 0;
+  /* KPIs + Records */
+  h += '<div class="card" style="gap:10px"><div class="lbl-row"><p class="lbl" style="margin:0">📊 Bilan &amp; Records de l\'équipe</p><span class="mu" style="font-size:12px">' + T.mj + ' matchs</span></div>' +
+    '<div class="st-grid">' +
+    '<div class="st-kpi win"><b>' + T.v + 'V · ' + T.n + 'N · ' + T.d + 'D</b><span>' + pctV + '% de victoires</span></div>' +
+    '<div class="st-kpi gold"><b>' + T.bp + ' – ' + T.bc + '</b><span>Moy. ' + (T.bp / T.mj).toFixed(1).replace('.', ',') + ' – ' + (T.bc / T.mj).toFixed(1).replace('.', ',') + ' / match</span></div>' +
+    '<div class="st-kpi win"><b>🔥 ' + A.streaks.maxW + '</b><span>Record victoires de suite</span></div>' +
+    '<div class="st-kpi"><b>🛡️ ' + A.streaks.maxU + '</b><span>Record sans défaite</span></div>' +
+    '<div class="st-kpi"><b>🧤 ' + T.cs + '</b><span>Clean sheets (' + pctCs + '%)</span></div>' +
+    '<div class="st-kpi"><b>👟 ' + pdPct + '%</b><span>Buts sur passe D (' + A.totalPd + '/' + T.bp + ')</span></div>' +
+    '</div>';
+  if (A.streaks.bestWin) {
+    const bw = A.streaks.bestWin;
+    h += '<button type="button" class="adv-m" data-a="openMatch" data-id="' + bw.m.id + '"><span style="flex:1">🏆 Plus large victoire · <b>vs ' + esc(bw.m.adversaire) + '</b> <span class="mu">(' + esc(fdate(bw.e.date)) + ')</span></span><b class="cd win" style="font-size:18px">' + bw.sc.p + '–' + bw.sc.c + '</b></button>';
+  }
+  h += '<div class="row" style="gap:8px">' +
+    '<div class="st-kpi" style="flex:1;padding:9px 11px"><b style="font-size:19px">' + A.dom.v + 'V ' + A.dom.n + 'N ' + A.dom.d + 'D</b><span>🏠 Domicile · ' + A.dom.bp + '–' + A.dom.bc + '</span></div>' +
+    '<div class="st-kpi" style="flex:1;padding:9px 11px"><b style="font-size:19px">' + A.ext.v + 'V ' + A.ext.n + 'N ' + A.ext.d + 'D</b><span>✈️ Extérieur · ' + A.ext.bp + '–' + A.ext.bc + '</span></div>' +
+    '</div></div>';
+
+  /* Évolution mois par mois */
+  if (A.months.length) {
+    const maxAvg = Math.max(1, ...A.months.map(mo => Math.max(mo.avgP, mo.avgC)));
+    h += '<div class="card" style="gap:10px"><div class="lbl-row"><p class="lbl" style="margin:0">📈 Évolution mois par mois</p><span class="mu" style="font-size:11.5px">moy. marqués / encaissés</span></div><div class="st-months">' +
+      A.months.map(mo => '<div class="st-mo"><b>' + esc(mo.lbl) + '</b>' +
+        '<div class="st-mo-bars"><i class="p" style="width:' + Math.max(6, Math.round(mo.avgP / maxAvg * 100)) + '%"></i><i class="c" style="width:' + Math.max(6, Math.round(mo.avgC / maxAvg * 100)) + '%"></i></div>' +
+        '<span style="text-align:right"><b class="win">' + mo.v + '</b>V <b class="mu">' + mo.n + '</b>N <b class="loss">' + mo.d + '</b>D<br><span class="mu" style="font-size:10.5px">' + mo.avgP.toFixed(1).replace('.', ',') + '–' + mo.avgC.toFixed(1).replace('.', ',') + '</span></span></div>'
+      ).join('') + '</div></div>';
+  }
+
+  /* Répartition des buts par tranche de minutes */
+  const maxT = Math.max(1, ...A.timing.map(b => Math.max(b.p, b.c)));
+  const sumC = A.timing.reduce((a, b) => a + b.c, 0), sumP = A.timing.reduce((a, b) => a + b.p, 0);
+  const peakC = A.timing.slice().sort((a, b) => b.c - a.c)[0];
+  const peakP = A.timing.slice().sort((a, b) => b.p - a.p)[0];
+  h += '<div class="card" style="gap:10px"><div class="lbl-row"><p class="lbl" style="margin:0">⏱️ Quand on marque &amp; encaisse</p><span class="mu" style="font-size:11.5px"><b class="win">●</b> Pour · <b class="loss">●</b> Contre</span></div>' +
+    '<div class="st-timing">' + A.timing.map(b => '<div class="tm-col">' +
+      '<div class="tm-nums"><span class="p">' + b.p + '</span><span class="c">' + b.c + '</span></div>' +
+      '<div class="tm-pair"><i class="tm-b p" style="height:' + Math.max(4, Math.round(b.p / maxT * 88)) + 'px"></i><i class="tm-b c" style="height:' + Math.max(4, Math.round(b.c / maxT * 88)) + 'px"></i></div>' +
+      '<span class="tm-lbl">' + esc(b.lbl) + '</span></div>').join('') + '</div>';
+  if (sumC > 0 || sumP > 0) {
+    const tips = [];
+    if (sumC > 0 && peakC && peakC.c > 0) tips.push('⚠️ <b>' + Math.round(peakC.c / sumC * 100) + ' %</b> des buts encaissés tombent entre <b>' + peakC.lbl + '</b>' + (peakC.lo === 0 ? ' : vigilance dès le coup d\'envoi !' : '.'));
+    if (sumP > 0 && peakP && peakP.p > 0) tips.push('🔥 Meilleure période offensive : <b>' + peakP.lbl + '</b> (' + Math.round(peakP.p / sumP * 100) + ' % de nos buts).');
+    h += '<div class="st-tip">' + tips.join('<br>') + '</div>';
+  }
+  h += '</div>';
+
+  /* Bilan par niveau (U7 / U8 / U9 / Mix / Interne) */
+  if (A.cats.length > 1 || (A.cats.length === 1 && A.cats[0].key !== 'NONE')) {
+    h += '<div class="card" style="gap:7px"><p class="lbl" style="margin:0">🏷️ Bilan par niveau adverse</p>' +
+      A.cats.map(c => '<div class="st-cat-row"><span style="flex:1">' + (c.key === 'NONE' ? '<span class="mu">Non précisé</span>' : matchCatBadge(c.key, sid)) + ' <span class="mu" style="font-size:12px">(' + plural(c.mj, 'match', 'matchs') + ')</span></span>' +
+        '<span class="h2h-pills"><b class="v">' + c.v + 'V</b><b class="n">' + c.n + 'N</b><b class="d">' + c.d + 'D</b><span class="mu" style="font-size:12.5px">' + c.bp + '–' + c.bc + '</span></span></div>').join('') + '</div>';
+  }
+
+  /* Top duos décisifs */
+  if (A.duos.length) {
+    h += '<div class="card" style="gap:7px"><p class="lbl" style="margin:0">🤝 Meilleurs duos (passe → but)</p>' +
+      A.duos.map((d, i) => '<div class="st-cat-row"><span style="flex:1"><b>' + (i + 1) + '.</b> ' + esc(pname(d.pass)) + ' <span class="mu">→</span> ' + esc(pname(d.but)) + '</span><b class="cd" style="font-size:18px;color:var(--c2)">' + d.n + '×</b></div>').join('') + '</div>';
+  }
+  return h;
+}
+ACT.stCat = (el, d) => { PAL.stCat = d.k; render(); };
+
 SCREENS.palmares = () => {
   const ss = seasons(), pid = suiviId(), cs = reg('saison');
   const palSid = PAL.sid || cs, pTab = PAL.tab || 'pal';
   let h = topBar('Palmarès', ss.length + ' saison' + (ss.length > 1 ? 's' : '') + ' · ' + new Set(ss.map(s => s.club)).size + ' club' + (new Set(ss.map(s => s.club)).size > 1 ? 's' : ''));
   h += '<div class="main">';
-  /* Onglets de la salle des trophées : Palmarès | Badges */
+  /* Onglets de la salle des trophées : Palmarès | Équipe | Badges */
   h += '<div class="pal-tabs" role="tablist">' +
     '<button type="button" class="' + (pTab === 'pal' ? 'on' : '') + '" data-a="palTab" data-t="pal">🏆 Palmarès</button>' +
+    '<button type="button" class="' + (pTab === 'team' ? 'on' : '') + '" data-a="palTab" data-t="team">📊 Équipe</button>' +
     '<button type="button" class="' + (pTab === 'badges' ? 'on' : '') + '" data-a="palTab" data-t="badges">🎖️ Badges</button></div>';
 
   if (pTab === 'badges') {
     const pIds = palPlayerIds(palSid);
     h += badgesScreenHtml(palSid, pIds);
+  } else if (pTab === 'team') {
+    h += teamStatsHtml(palSid);
   } else {
     ss.forEach(s => { h += seasonCardHtml(s); });
     if (pid && player(pid)) {
@@ -666,7 +743,7 @@ function stepBadgePlayer(delta) {
   requestAnimationFrame(() => window.scrollTo(0, y));
 }
 /* tableau des joueurs, triable en touchant l'en-tête d'une colonne */
-const PAL = { sid: '', k: 'mj', dir: -1, cat: 'gen', pid: '', tab: 'pal', bview: 'player' };
+const PAL = { sid: '', k: 'mj', dir: -1, cat: 'gen', pid: '', tab: 'pal', bview: 'player', stCat: 'all' };
 const PCOLS_ALL = {
   mj: ['mj', 'MJ', 'Matchs joués'],
   b: ['b', 'Buts', 'Buts marqués'],
@@ -726,7 +803,7 @@ ACT.palSort = (el, d) => { if (PAL.k === d.k) PAL.dir = -PAL.dir; else { PAL.k =
 ACT.palTSeason = (el, d) => { PAL.sid = d.id; render(); };
 ACT.palCat = (el, d) => { if (PCATS[d.k]) { PAL.cat = d.k; PAL.k = PCATS[d.k].def; PAL.dir = -1; render(); } };
 ACT.palSeason = (el, d) => { NAV = [{ s: 'list', p: { sid: d.id } }]; render(); };
-ACT.palTab = (el, d) => { PAL.tab = d.t === 'badges' ? 'badges' : 'pal'; render(); };
+ACT.palTab = (el, d) => { PAL.tab = ['badges', 'team'].includes(d.t) ? d.t : 'pal'; render(); };
 ACT.palBView = (el, d) => { PAL.bview = d.v === 'all' ? 'all' : 'player'; render(); };
 ACT.palBPick = (el, d) => {
   if (!d.id || !player(d.id)) return;
@@ -1087,7 +1164,55 @@ SCREENS.parents = () => {
   const P = rows('Parents').sort((a, b) => String(a.nom).localeCompare(b.nom));
   const nCoach = P.filter(x => x.admin === 'coach').length;
   let h = topBar('Parents & Coachs', P.length + ' accès' + (nCoach ? ' · ' + nCoach + ' coach' + (nCoach > 1 ? 's' : '') : ''), { back: true });
-  h += '<div class="main"><p class="mu">Chaque personne reçoit son propre lien (2 téléphones max). <b>Parent</b> : consultation seule + son enfant. <b>Coach</b> : gestion des matchs et de l\'effectif, sans enfant à choisir ni réglages club/saison. <b>Admin</b> : contrôle total.</p>';
+  h += '<div class="main"><p class="mu">Chaque personne reçoit son propre lien (2 téléphones max). <b>Parent</b> : consultation + fiche de son enfant (photo, prénom, numéro, poste). <b>Coach</b> : gestion des matchs et de l\'effectif. <b>Admin</b> : contrôle total.</p>';
+  /* V6.0 (D) : tableau de bord d'adoption des familles par joueur de la saison */
+  const R = roster();
+  if (R.length) {
+    const linkedKids = new Set(), activeKids = new Set(), pushKids = new Set();
+    const parByKid = {};
+    P.filter(x => x.actif !== 'non' && x.admin !== 'coach').forEach(x => {
+      (x.enfants || []).forEach(kid => {
+        linkedKids.add(kid);
+        (parByKid[kid] = parByKid[kid] || []).push(x);
+        if (num(x.appareils) > 0) activeKids.add(kid);
+        if (num(x.pushCount) > 0) pushKids.add(kid);
+      });
+    });
+    const photoOk = R.filter(pl => !!pl.photo).length;
+    h += '<div class="card" style="gap:9px"><div class="lbl-row"><p class="lbl" style="margin:0">📊 Adoption des familles</p><span class="mu" style="font-size:12px">' + R.length + ' joueurs</span></div>' +
+      '<div class="ad-pills">' +
+      '<span class="ad-pill' + (linkedKids.size === R.length ? ' ok' : ' warn') + '">🔗 ' + linkedKids.size + '/' + R.length + ' liés</span>' +
+      '<span class="ad-pill' + (activeKids.size === R.length ? ' ok' : ' warn') + '">📱 ' + activeKids.size + '/' + R.length + ' connectés</span>' +
+      '<span class="ad-pill' + (photoOk === R.length ? ' ok' : ' warn') + '">📸 ' + photoOk + '/' + R.length + ' photos</span>' +
+      '<span class="ad-pill' + (pushKids.size === R.length ? ' ok' : ' warn') + '">🔔 ' + pushKids.size + '/' + R.length + ' alertes</span>' +
+      '</div>';
+    const S = curSeason() || {};
+    R.forEach(pl => {
+      const ps = parByKid[pl.id] || [];
+      const hasLink = ps.some(x => x.lien);
+      const hasDev = ps.some(x => num(x.appareils) > 0);
+      const hasPush = ps.some(x => num(x.pushCount) > 0);
+      const hasPhoto = !!pl.photo;
+      const firstPar = ps[0] || null;
+      const needPhoto = !hasPhoto;
+      let waBtn = '';
+      if (!firstPar) {
+        waBtn = '<button type="button" class="chip" style="min-height:30px;font-size:11.5px" data-a="pAdd" data-name="Parent de ' + esc(pl.nom) + '">+ Lien</button>';
+      } else if (!hasDev || needPhoto || !hasPush) {
+        const todo = !hasDev ? 'd\'ouvrir ton lien personnel pour suivre les matchs' : needPhoto ? 'd\'ajouter une photo de ' + pl.nom + ' directement depuis sa fiche' : 'd\'activer les notifications dans Réglages';
+        const txt = 'Salut ' + firstPar.nom + ' ! Petit rappel sympa sur Dans la Lucarne (' + [S.club, S.categorie].filter(Boolean).join(' ') + ') : n\'hésite pas à ' + todo + ' ⚽';
+        waBtn = '<a class="chip" style="min-height:30px;font-size:11.5px;text-decoration:none;color:var(--win)" href="https://wa.me/?text=' + encodeURIComponent(txt) + '" target="_blank" rel="noopener">Relancer WA</a>';
+      }
+      h += '<div class="ad-row"><div class="ad-top"><b style="font-size:14.5px">' + esc(pl.nom) + (pl.numero ? ' <span class="mu" style="font-weight:600">#' + esc(pl.numero) + '</span>' : '') + '</b>' + waBtn + '</div>' +
+        '<div class="ad-pills">' +
+        '<span class="ad-pill' + (hasLink ? ' ok' : '') + '">' + (hasLink ? '✓ Lien' : '○ Lien') + '</span>' +
+        '<span class="ad-pill' + (hasDev ? ' ok' : '') + '">' + (hasDev ? '✓ Connecté' : '○ Pas ouvert') + '</span>' +
+        '<span class="ad-pill' + (hasPhoto ? ' ok' : ' warn') + '">' + (hasPhoto ? '✓ Photo' : '○ Photo') + '</span>' +
+        '<span class="ad-pill' + (hasPush ? ' ok' : '') + '">' + (hasPush ? '✓ Notif' : '○ Notif') + '</span>' +
+        '</div></div>';
+    });
+    h += '</div>';
+  }
   P.forEach(x => {
     const kids = (x.enfants || []).map(pname).join(' et '), off = x.actif === 'non';
     const role = x.admin === 'oui' ? 'oui' : x.admin === 'coach' ? 'coach' : 'non';
@@ -1120,8 +1245,9 @@ SCREENS.parents = () => {
   h += '<button type="button" class="btn2 dash" data-a="pAdd">' + ICON.plus + 'Ajouter un parent ou un coach</button></div>';
   return { html: h };
 };
-ACT.pAdd = () => {
-  openSheet('<h2>Nouvel accès</h2><div class="field"><label for="paN">Prénom</label><input id="paN" class="inp" autocomplete="off"></div>' +
+ACT.pAdd = (el, d) => {
+  const preN = (d && d.name) ? d.name : '';
+  openSheet('<h2>Nouvel accès</h2><div class="field"><label for="paN">Prénom</label><input id="paN" class="inp" value="' + esc(preN) + '" autocomplete="off"></div>' +
     '<div class="field"><label for="paR">Rôle</label><select id="paR" class="inp"><option value="non">Parent (consultation)</option><option value="coach">Coach (matchs & effectif)</option><option value="oui">Administrateur (accès total)</option></select></div>' +
     '<div class="row"><button type="button" class="btn2" data-a="sheetClose">Annuler</button><button type="button" class="btn" id="paOk">Ajouter</button></div>');
   $('#paN').focus();
