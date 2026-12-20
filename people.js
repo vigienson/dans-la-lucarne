@@ -1513,7 +1513,7 @@ function recapData(e, mid) {
   if (kind !== 'amical') {
     R.team = ids.slice().sort((a, b) => (PO[player(a).poste] ?? 9) - (PO[player(b).poste] ?? 9) || num(player(a).numero) - num(player(b).numero)).map(k => {
       const c = smallCard(k), x = line[k] || { b: 0, pd: 0 };
-      return { name: pname(k), b: x.b, pd: x.pd, card: c.cv, _k: c.k, star: officialButeur && k === pid };
+      return { id: k, name: pname(k), b: x.b, pd: x.pd, card: c.cv, _k: c.k, star: officialButeur && k === pid, ic: '' };
     });
   } else {
     const best = Object.keys(line).filter(k => player(k)).sort((a, b) => (line[b].b + line[b].pd) - (line[a].b + line[a].pd) || line[b].b - line[a].b)[0];
@@ -1526,11 +1526,15 @@ function recapData(e, mid) {
   R.pitchPlayers = computePitchPlayers(ms, e, ids, line, smallCard, officialButeur ? pid : '', dom);
   R.hasRotations = ms.some(m => Array.isArray(m.compo && m.compo.hist) && m.compo.hist.length > 1) || (R.pitchPlayers.length > dom.def.slots.length);
 
-  /* V5.4 : La Rédac (petit mot positif pour chaque joueur) */
+  /* V5.4 / V5.7 : La Rédac (icône attribuée à chaque enfant + petit mot positif) */
+  const redacIcById = {};
   if (typeof buildHighlightsAndRedac === 'function') {
     const redacRaw = buildHighlightsAndRedac(e, mid ? ms[0] : (ms.length === 1 && kind === 'amical' ? ms[0] : null)) || [];
+    redacRaw.forEach(it => { if (it.id && it.ic) redacIcById[it.id] = it.ic; });
     R.redac = redacRaw.slice(0, 8).map(it => ({ id: it.id, name: it.name, ic: it.ic, tag: it.tag, text: it.text }));
   } else R.redac = [];
+  if (R.team) R.team.forEach(t => { t.ic = redacIcById[t.id] || ''; });
+  if (R.pitchPlayers) R.pitchPlayers.forEach(pp => { pp.ic = redacIcById[pp.id] || ''; });
 
   /* V5.4 : détails match seul (buteurs groupés + passeurs + Momentum) */
   if (ms.length === 1) {
@@ -1802,19 +1806,19 @@ function paintRecaps() {
 }
 function recapText(R) {
   const opp = R.matches[0] ? R.matches[0].opp : '', sc = R.matches[0] ? R.matches[0].p + '-' + R.matches[0].c : '';
-  /* V4 / V5.5.1 : icônes ⚽ / 👟 (×N dès 2), tri par G/A, chaque info importante à la ligne pour WhatsApp */
+  /* V5.7 : icône Rédac devant chaque enfant, sans virgule finale, chaque info sur sa ligne */
   const bpTxt = (b, pd) => [b ? '⚽' + (b > 1 ? '×' + b : '') : '', pd ? '👟' + (pd > 1 ? '×' + pd : '') : ''].filter(Boolean).join(' ');
   const bestLine = R.best ? '\n⭐ Meilleur contributeur : ' + R.best.name + ' (' + bpTxt(R.best.b, R.best.pd) + ')' : '';
   const teamArr = (R.team || []).filter(t => t.b || t.pd)
     .slice().sort((a, b) => (b.b + b.pd) - (a.b + a.pd) || b.b - a.b || a.name.localeCompare(b.name))
-    .map(t => t.name + ' ' + bpTxt(t.b, t.pd) + (t.star ? ' (🥇 meilleur buteur)' : ''));
-  const teamBlock = teamArr.length ? '\n🔥 ' + teamArr.join(',\n') : '';
+    .map(t => (t.ic ? t.ic + ' ' : '🔥 ') + t.name + ' ' + bpTxt(t.b, t.pd) + (t.star ? ' (🥇 meilleur buteur)' : ''));
+  const teamBlock = teamArr.length ? '\n' + teamArr.join('\n') : '';
   const goalsTxt = '⚽ ' + R.stats.bp + ' marqué' + (R.stats.bp > 1 ? 's' : '') + ', ' + R.stats.bc + ' encaissé' + (R.stats.bc > 1 ? 's' : '');
   const vndTxt = R.stats.v + ' victoire' + (R.stats.v > 1 ? 's' : '') + ', ' + R.stats.n + ' nul' + (R.stats.n > 1 ? 's' : '') + ', ' + R.stats.d + ' défaite' + (R.stats.d > 1 ? 's' : '');
   let t;
   if (R.kind === 'amical') {
     const butsArr = (R.goals || []).map(g => g.who + ' ' + g.min + '\'' + (g.pass ? ' (👟 ' + g.pass + ')' : ''));
-    const butsBlock = butsArr.length ? '\n⚽ ' + butsArr.join(',\n') : '';
+    const butsBlock = butsArr.length ? '\n⚽ ' + butsArr.join('\n') : '';
     if (R.outcome === 'V') t = '✅ VICTOIRE ' + sc + ' contre ' + opp + ' !' + butsBlock + bestLine;
     else if (R.outcome === 'N') t = '🤝 Match nul ' + sc + ' contre ' + opp + '\n' + R.quote + butsBlock + bestLine;
     else t = '💪 Défaite ' + sc + ' contre ' + opp + ', mais tête haute !' + butsBlock + '\nOn remet ça !';

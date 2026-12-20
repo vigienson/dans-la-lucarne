@@ -136,6 +136,27 @@
     c.restore();
   }
 
+  function drawGoalRed(c, cx, cy, sz) {
+    const w = sz * 1.18, h = sz * .92, left = cx - w / 2, top = cy - h / 2;
+    c.save();
+    c.fillStyle = 'rgba(255,107,99,.20)';
+    rr(c, left, top, w, h, 4); c.fill();
+    /* Filet discret */
+    c.strokeStyle = 'rgba(255,212,208,.48)'; c.lineWidth = 1.4;
+    for (let i = 1; i < 4; i++) { const gx = left + w * (i / 4); c.beginPath(); c.moveTo(gx, top); c.lineTo(gx, top + h); c.stroke(); }
+    for (let j = 1; j < 3; j++) { const gy = top + h * (j / 3); c.beginPath(); c.moveTo(left, gy); c.lineTo(left + w, gy); c.stroke(); }
+    /* Poteaux + barre transversale rouges */
+    c.strokeStyle = '#FF6B63'; c.lineWidth = Math.max(3, sz * .105); c.lineCap = 'round'; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(left, top + h); c.lineTo(left, top); c.lineTo(left + w, top); c.lineTo(left + w, top + h); c.stroke();
+    /* Ballon rouge au fond de la cage */
+    const br = sz * .275, bx = cx + w * .10, by = cy + h * .10;
+    c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = 6; c.shadowOffsetY = 2;
+    c.beginPath(); c.arc(bx, by, br, 0, Math.PI * 2); c.fillStyle = '#FFFFFF'; c.fill();
+    c.shadowColor = 'transparent'; c.lineWidth = Math.max(1.8, br * .22); c.strokeStyle = '#E53935'; c.stroke();
+    c.beginPath(); c.arc(bx, by, br * .40, 0, Math.PI * 2); c.fillStyle = '#E53935'; c.fill();
+    c.restore();
+  }
+
   /* ---------- barre supérieure FUT 5V5 (Logo + wordmark italique + type/date) ---------- */
   function topBar(x, R, rightTop) {
     const lx = PAD, ly = 32, ls = 58;
@@ -230,23 +251,29 @@
       return Math.max(acc, cnt);
     }, 1);
     const ratio = 534 / 380;
-    const pillReserve = bigMode ? (nRows >= 5 ? 30 : nRows === 4 ? 38 : 46) : (nRows >= 5 ? 24 : 34);
-    const maxHByRows = ((ph - (bigMode ? 104 : 92)) / nRows - pillReserve);
+    const pillReserve = bigMode ? (nRows >= 5 ? 30 : nRows === 4 ? 38 : 48) : (nRows >= 5 ? 24 : 34);
+    const maxHByRows = ((ph - (bigMode ? 96 : 92)) / nRows - pillReserve);
     const maxWByCols = bigMode
-      ? ((pw - 130) / Math.max(1, maxPerRow)) - (maxPerRow >= 4 ? 34 : 92)
+      ? ((pw - 64) / Math.max(1, maxPerRow)) - (maxPerRow >= 4 ? 34 : 92)
       : ((pw - 96) / Math.max(1, maxPerRow)) - (maxPerRow >= 4 ? 26 : 42);
     const capW = bigMode
-      ? (nRows >= 5 ? 128 : nRows === 4 ? 176 : 204)
+      ? (nRows >= 5 ? 136 : nRows === 4 ? 190 : 224)
       : (nRows >= 5 ? 92 : nRows === 4 ? 114 : 142);
     const cw = Math.max(bigMode ? 88 : 76, Math.min(capW, maxHByRows / ratio, maxWByCols));
     const ch = cw * ratio;
 
     /* Zone interne utile sous les pilules du haut */
-    const innerTop = ly + (bigMode ? 50 : 46), innerH = lh - (bigMode ? 66 : 56);
+    const innerTop = ly + (bigMode ? 48 : 46), innerH = lh - (bigMode ? 62 : 56);
     ps.forEach(p => {
-      const adjX = bigMode ? (maxPerRow === 3 && p.x <= 25 ? p.x - 2 : maxPerRow === 3 && p.x >= 75 ? p.x + 1 : p.x) : p.x;
-      const cx = lx + lw * (adjX / 100) - (bigMode && p.x >= 75 && cw >= 185 ? 10 : 0);
-      const cy = innerTop + innerH * (p.y / 100) - (bigMode ? (nRows <= 3 ? 14 : 10) : 8);
+      const rowCnt = ps.filter(q => Math.abs(q.y - p.y) <= 6).length;
+      let adjX = p.x;
+      if (bigMode && rowCnt === 3) {
+        if (p.x <= 25) adjX = 14.2;
+        else if (p.x >= 75) adjX = (p.b >= 10 || p.pd >= 10) ? 79.8 : 82.8;
+        else adjX = 48.8;
+      }
+      const cx = lx + lw * (adjX / 100);
+      const cy = innerTop + innerH * (p.y / 100) - (bigMode ? (nRows <= 3 ? 16 : 10) : 8);
       const cardX = cx - cw / 2, cardY = cy - ch / 2;
 
       /* Carte FUT avec ombre portée nette */
@@ -265,8 +292,24 @@
         x.restore();
       }
 
+      /* V5.7 : pastille icône de La Rédac en bas à gauche de la carte FUT */
+      if (p.ic) {
+        x.save();
+        const ir = Math.max(13, Math.min(22, Math.round(cw * .102)));
+        const ix = cardX + ir * .42, iy = cardY + ch - ir * 1.05;
+        x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = 10; x.shadowOffsetY = 3;
+        const ig = x.createRadialGradient(ix - ir * .3, iy - ir * .3, 2, ix, iy, ir);
+        ig.addColorStop(0, '#2A4378'); ig.addColorStop(1, '#0C1730');
+        x.beginPath(); x.arc(ix, iy, ir, 0, Math.PI * 2); x.fillStyle = ig; x.fill();
+        x.shadowColor = 'transparent';
+        x.lineWidth = Math.max(2, ir * .11); x.strokeStyle = '#F5C542'; x.stroke();
+        x.font = Math.round(ir * 1.12) + 'px ' + EMOJI; x.textAlign = 'center'; x.textBaseline = 'middle';
+        x.fillText(p.ic, ix, iy + 1.5);
+        x.restore();
+      }
+
       /* Badges flottants ⚽ et 👟 proportionnels à la taille de la carte */
-      const br = bigMode ? Math.max(12, Math.min(18, cw * .088)) : Math.max(11, Math.min(14, cw * .098));
+      const br = bigMode ? Math.max(12, Math.min(18, cw * .084)) : Math.max(11, Math.min(14, cw * .098));
       let by = cardY + ch * .20;
       const bx = cardX + cw + (bigMode ? 3 : 2);
       const drawSideStat = (count, fn) => {
@@ -447,7 +490,7 @@
     const rows = ms.length ? Math.ceil(ms.length / cols) : 0;
     const rowH = rows <= 1 ? 62 : rows === 2 ? 48 : 42;
     const rowGap = 8;
-    const topBand = isChampion ? 148 : 134;
+    const topBand = isChampion ? 160 : 148;
     const stripsH = rows ? (rows * rowH + (rows - 1) * rowGap) : 0;
     const ph = topBand + (stripsH ? stripsH + 22 : 12);
 
@@ -482,31 +525,74 @@
       x.restore();
     });
 
-    /* Gauche : titre + sous-titre */
+    /* Gauche : titre + gros compteurs visuels (ballon vert marqués / cage rouge encaissés) */
     const maxTitleW = boxStart - (PAD + 28) - 22;
+    const drawGoalCounters = (x0, cy) => {
+      let cx = x0;
+      const pillH = 48;
+      /* Pilule Buts marqués */
+      x.font = '900 34px ' + F9;
+      const bpStr = String(R.stats.bp || 0);
+      const bpW = x.measureText(bpStr).width;
+      const bpLbl = R.stats.bp > 1 ? 'marqués' : 'marqué';
+      x.font = '600 18px ' + FB;
+      const bpLblW = x.measureText(bpLbl).width;
+      const w1 = 44 + bpW + 8 + bpLblW + 18;
+      x.fillStyle = 'rgba(13,44,35,.68)'; rr(x, cx, cy - pillH / 2, w1, pillH, 14); x.fill();
+      x.lineWidth = 1.5; x.strokeStyle = 'rgba(76,208,138,.42)'; x.stroke();
+      drawBall(x, cx + 25, cy, 15);
+      x.textAlign = 'left'; x.textBaseline = 'middle';
+      x.fillStyle = '#4CD08A'; x.font = '900 34px ' + F9; x.fillText(bpStr, cx + 48, cy + 2);
+      x.fillStyle = '#C4DFD2'; x.font = '600 18px ' + FB; x.fillText(bpLbl, cx + 48 + bpW + 7, cy + 2);
+      cx += w1 + 12;
+
+      /* Pilule Buts encaissés (cage de but rouge + ballon rouge) */
+      x.font = '900 34px ' + F9;
+      const bcStr = String(R.stats.bc || 0);
+      const bcW = x.measureText(bcStr).width;
+      const bcLbl = R.stats.bc > 1 ? 'encaissés' : 'encaissé';
+      x.font = '600 18px ' + FB;
+      const bcLblW = x.measureText(bcLbl).width;
+      const w2 = 50 + bcW + 8 + bcLblW + 18;
+      x.fillStyle = 'rgba(46,19,28,.68)'; rr(x, cx, cy - pillH / 2, w2, pillH, 14); x.fill();
+      x.lineWidth = 1.5; x.strokeStyle = 'rgba(255,120,110,.38)'; x.stroke();
+      drawGoalRed(x, cx + 28, cy, 30);
+      x.textAlign = 'left'; x.textBaseline = 'middle';
+      x.fillStyle = '#FF786E'; x.font = '900 34px ' + F9; x.fillText(bcStr, cx + 54, cy + 2);
+      x.fillStyle = '#E6C2BF'; x.font = '600 18px ' + FB; x.fillText(bcLbl, cx + 54 + bcW + 7, cy + 2);
+      cx += w2 + 12;
+
+      /* Pastille discrète Invaincus / Classement s'il reste de la place */
+      const extraTag = R.place || (R.stats.mj > 0 && R.stats.d === 0 && R.stats.v > 0 ? '✨ Invaincus' : '');
+      if (extraTag && cx + 100 <= boxStart - 16) {
+        x.font = '800 18px ' + F9;
+        const ew = Math.min(boxStart - 16 - cx, x.measureText(extraTag).width + 24);
+        if (ew >= 84) {
+          x.fillStyle = 'rgba(245,197,66,.16)'; rr(x, cx, cy - 19, ew, 38, 19); x.fill();
+          x.lineWidth = 1.2; x.strokeStyle = 'rgba(245,197,66,.45)'; x.stroke();
+          x.fillStyle = '#F5C542'; x.textAlign = 'center'; x.textBaseline = 'middle';
+          x.fillText(trunc(x, extraTag, ew - 16), cx + ew / 2, cy + 1);
+        }
+      }
+    };
     x.save(); x.textAlign = 'left'; x.textBaseline = 'alphabetic';
     if (isChampion) {
       const crownTxt = '🏆  VAINQUEUR' + (R.tree ? ' · ' + R.tree.toUpperCase() : '');
-      x.fillStyle = '#F5C542'; fit(x, crownTxt, maxTitleW, 26, '900', F9, true);
-      x.fillText(crownTxt, PAD + 28, py + 44);
+      x.fillStyle = '#F5C542'; fit(x, crownTxt, maxTitleW, 25, '900', F9, true);
+      x.fillText(crownTxt, PAD + 28, py + 40);
       x.fillStyle = '#FFFFFF'; fit(x, R.title, maxTitleW, 44, '800', F9);
-      x.fillText(R.title, PAD + 28, py + 92);
-      const subParts = [R.stats.bp + ' buts marqués', R.stats.bc + ' encaissé' + (R.stats.bc > 1 ? 's' : ''), R.place || ''].filter(Boolean).join(' · ');
-      x.fillStyle = '#B2C5E8'; fit(x, subParts, maxTitleW, 21, '500', FB);
-      x.fillText(subParts, PAD + 28, py + 126);
+      x.fillText(R.title, PAD + 28, py + 84);
+      drawGoalCounters(PAD + 28, py + 123);
     } else {
       const isTournoiBadge = R.kind === 'tournoi' && R.headline && R.headline !== 'BILAN DU TOURNOI';
       if (isTournoiBadge) {
         const ey = (R.headline === 'FINALISTE' ? '🥈 ' : '🏅 ') + R.headline + (R.tree ? ' · ' + R.tree.toUpperCase() : '');
         x.fillStyle = '#F5C542'; fit(x, ey, maxTitleW, 22, '800', F9, true);
-        x.fillText(ey, PAD + 28, py + 40);
+        x.fillText(ey, PAD + 28, py + 36);
       }
       x.fillStyle = '#FFFFFF'; fit(x, R.title, maxTitleW, 46, '800', F9);
-      x.fillText(R.title, PAD + 28, py + (isTournoiBadge ? 84 : 72));
-      const inv = R.stats.mj > 0 && R.stats.d === 0 && R.stats.v > 0 ? 'Journée invaincue !' : (R.place || '');
-      const sub = [R.stats.bp + ' buts marqués', R.stats.bc + ' encaissé' + (R.stats.bc > 1 ? 's' : ''), inv].filter(Boolean).join(' · ');
-      x.fillStyle = '#A8BCE2'; fit(x, sub, maxTitleW, 22, '500', FB);
-      x.fillText(sub, PAD + 28, py + (isTournoiBadge ? 116 : 108));
+      x.fillText(R.title, PAD + 28, py + (isTournoiBadge ? 78 : 66));
+      drawGoalCounters(PAD + 28, py + (isTournoiBadge ? 114 : 108));
     }
     x.restore();
 
