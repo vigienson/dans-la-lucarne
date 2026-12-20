@@ -1,6 +1,6 @@
 /* Dans la Lucarne : service worker (installation, ouverture sans réseau, mises à jour, notifications Web Push)
    Changer VERSION à chaque mise en ligne pour que les téléphones prennent la nouvelle version. */
-const VERSION = 'lucarne-2026-12-20-v5.8';
+const VERSION = 'lucarne-2026-12-20-v5.8.1';
 const SHELL = ['./', './index.html', './config.js', './cards.js', './core.js', './screens.js', './recap.js', './livefx.js', './people.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/favicon-32.png', './icons/badge-96.png',
   './fonts/barlow-400.woff2', './fonts/barlow-500.woff2', './fonts/barlow-600.woff2', './fonts/barlow-700.woff2',

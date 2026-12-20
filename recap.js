@@ -345,18 +345,18 @@
         x.restore();
       }
 
-      /* V5.7 : pastille icône de La Rédac en bas à gauche de la carte FUT */
+      /* V5.8.1 : pastille icône de La Rédac agrandie dans le coin haut droit de la carte FUT */
       if (p.ic) {
         x.save();
-        const ir = Math.max(13, Math.min(22, Math.round(cw * .102)));
-        const ix = cardX + ir * .42, iy = cardY + ch - ir * 1.05;
-        x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = 10; x.shadowOffsetY = 3;
+        const ir = Math.max(15, Math.min(28, Math.round(cw * .128)));
+        const ix = cardX + cw - ir * .72, iy = cardY + ir * 1.15;
+        x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = 12; x.shadowOffsetY = 4;
         const ig = x.createRadialGradient(ix - ir * .3, iy - ir * .3, 2, ix, iy, ir);
-        ig.addColorStop(0, '#2A4378'); ig.addColorStop(1, '#0C1730');
+        ig.addColorStop(0, '#2E4C88'); ig.addColorStop(1, '#0B1630');
         x.beginPath(); x.arc(ix, iy, ir, 0, Math.PI * 2); x.fillStyle = ig; x.fill();
         x.shadowColor = 'transparent';
-        x.lineWidth = Math.max(2, ir * .11); x.strokeStyle = '#F5C542'; x.stroke();
-        x.font = Math.round(ir * 1.12) + 'px ' + EMOJI; x.textAlign = 'center'; x.textBaseline = 'middle';
+        x.lineWidth = Math.max(2.2, ir * .11); x.strokeStyle = '#F5C542'; x.stroke();
+        x.font = Math.round(ir * 1.14) + 'px ' + EMOJI; x.textAlign = 'center'; x.textBaseline = 'middle';
         x.fillText(p.ic, ix, iy + 1.5);
         x.restore();
       }
