@@ -840,6 +840,47 @@ textarea.inp{font-family:inherit;font-size:15px;line-height:1.4}
 .tab-shot-pill.ko{background:rgba(198,40,40,.16);color:#FF8A80;border-color:rgba(198,40,40,.4)}
 .tab-log-row{display:flex;align-items:center;justify-content:space-between;font-size:13px;padding:4px 0;border-bottom:1px solid var(--line)}
 .tab-log-row:last-child{border-bottom:0}
+/* V6.7 : Analyse (Coach adjoint — Admin & Coach) */
+.an-ctrl{gap:8px;padding:11px;min-width:0;max-width:100%;overflow:hidden}
+.an-ctrl .row{flex-wrap:wrap;min-width:0}
+.an-ctrl .chip{white-space:nowrap;flex:0 0 auto;min-height:30px;padding:0 10px;font-size:12px}
+.an-seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px}
+.an-seg button{font-size:12.5px;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.an-fiab{font-size:11.5px;line-height:1.35;padding:6px 10px;border-radius:10px;background:var(--s2);border:1px solid var(--line)}
+.an-bullet{font-size:12.5px;line-height:1.4;padding:8px 10px;border-radius:11px;border-left:3px solid var(--win);background:rgba(40,180,99,.09)}
+.an-bullet.tip{border-left-color:#F59E0B;background:rgba(245,158,11,.10)}
+.an-pitch{position:relative;width:100%;aspect-ratio:300/220;border-radius:14px;overflow:hidden;background:radial-gradient(circle at 50% 50%,#145435 0%,#0d3a24 72%,#082316 100%);border:1px solid rgba(255,255,255,.15)}
+.an-pitch-svg{position:absolute;inset:0;width:100%;height:100%;opacity:.26;pointer-events:none}
+.an-node{position:absolute;transform:translate(-50%,-50%);display:inline-flex;flex-direction:column;align-items:center;gap:1px;width:auto !important;min-width:54px;max-width:92px;padding:4px 9px;border-radius:999px;background:#e5d52b;color:#091326;border:1.5px solid #091326;box-shadow:0 3px 10px rgba(0,0,0,.38);white-space:nowrap;z-index:2}
+.an-node b{font-size:11px;line-height:1.1;font-weight:900;overflow:hidden;text-overflow:ellipsis;max-width:78px}
+.an-node small{font-size:9px;line-height:1;font-weight:700;opacity:.85}
+.an-node.gk{background:#0f2340;color:#e5d52b;border-color:#e5d52b}
+.an-node.btn{cursor:pointer;font-family:inherit}
+.an-node.sel{outline:3px solid #4cd08a;outline-offset:2px}
+.an-pl-card{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:12px;background:var(--s2);border:1px solid var(--line)}
+.an-pl-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px}
+.an-num{display:inline-flex;align-items:center;justify-content:center;width:21px;height:21px;border-radius:50%;background:var(--c2);color:#091326;font-size:11px;font-weight:900;margin-right:6px}
+.an-tag{font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:999px}
+.an-tag.best{background:rgba(var(--c2-rgb),.18);color:var(--c2);border:1px solid rgba(var(--c2-rgb),.4)}
+.an-tag.poly{background:rgba(56,189,248,.16);color:#38BDF8;border:1px solid rgba(56,189,248,.35)}
+.an-role-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.an-role-pill{display:flex;flex-direction:column;gap:2px;padding:7px 9px;border-radius:10px;background:var(--s1);border:1px solid var(--line);font-size:11.5px}
+.an-role-pill.best{border-color:var(--c2);background:rgba(var(--c2-rgb),.08)}
+.an-role-pill.low{opacity:.68}
+.an-role-pill .val{font-family:var(--cd);font-size:17px;line-height:1.1}
+.an-table-wrap{overflow-x:auto}
+.an-tbl{width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap}
+.an-tbl th,.an-tbl td{padding:6px 6px;border-bottom:1px solid var(--line);text-align:center}
+.an-tbl th:first-child,.an-tbl td:first-child{text-align:left}
+.an-tbl th{font-size:10.5px;color:var(--mu);text-transform:uppercase}
+.an-eq-row{display:flex;flex-direction:column;gap:4px}
+.an-eq-top{display:flex;justify-content:space-between;font-size:12.5px}
+.an-scout-box{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:12px;background:var(--s2);border:1px solid var(--line)}
+.an-axes{display:flex;flex-direction:column;gap:6px}
+.an-ax{display:grid;grid-template-columns:72px 1fr 28px;gap:8px;align-items:center;font-size:12px}
+.an-ax-tr{height:9px;border-radius:999px;background:var(--s2);border:1px solid var(--line);overflow:hidden}
+.an-ax-tr i{display:block;height:100%;border-radius:999px}
+.an-ax b{text-align:right;font-family:var(--cd);font-size:14px}
 </style>
 </head>
 <body class="notabs">
@@ -862,6 +903,7 @@ textarea.inp{font-family:inherit;font-size:15px;line-height:1.4}
 <script src="screens.js"></script>
 <script src="recap.js"></script>
 <script src="livefx.js"></script>
+<script src="analyse.js"></script>
 <script src="people.js"></script>
 </body>
 </html>

@@ -8,6 +8,9 @@ function squadList(all) {
   return all.filter(p => (SQ.poste === 'all' || p.poste === SQ.poste) && (!q || String(p.nom || '').toLowerCase().includes(q) || String(p.numero || '').includes(q)));
 }
 function squadBodyHtml() {
+  if (SQ.view === 'analyse' && canManage() && typeof analyseScreenHtml === 'function') {
+    return analyseScreenHtml();
+  }
   const pid = suiviId(), all = roster(), filtered = squadList(all);
   const filtering = SQ.poste !== 'all' || SQ.q.trim().length > 0;
   if (SQ.view === 'table') {
@@ -31,11 +34,14 @@ function squadBodyHtml() {
 }
 SCREENS.squad = () => {
   const S = curSeason(), all = roster();
+  if (SQ.view === 'analyse' && !canManage()) SQ.view = 'cards';
   let h = topBar('Effectif', all.length + ' joueurs · ' + [S.categorie, S.libelle].filter(Boolean).join(' · '), { right: '<button type="button" class="ib" style="background:var(--c2);color:var(--on2)" data-a="addPlayer" aria-label="Ajouter un joueur">' + ICON.plus + '</button>' });
   h += '<div class="main">';
-  h += '<div class="seg" role="tablist"><button type="button" class="' + (SQ.view === 'cards' ? 'on' : '') + '" data-a="sqView" data-k="cards">Cartes</button><button type="button" class="' + (SQ.view === 'table' ? 'on' : '') + '" data-a="sqView" data-k="table">Tableau</button></div>';
-  h += '<div class="scroll-x">' + [['all', 'Tous'], ['GB', 'Gardiens'], ['DEF', 'Défenseurs'], ['MIL', 'Milieux'], ['ATT', 'Attaquants']].map(([k, l]) => '<button type="button" class="chip' + (SQ.poste === k ? ' on' : '') + '" data-a="sqPoste" data-k="' + k + '">' + l + '</button>').join('') + '</div>';
-  if (all.length >= 6) h += '<input id="sqSearch" class="inp" type="search" value="' + esc(SQ.q) + '" placeholder="Rechercher un joueur ou un numéro…" autocomplete="off">';
+  h += '<div class="seg" role="tablist"><button type="button" class="' + (SQ.view === 'cards' ? 'on' : '') + '" data-a="sqView" data-k="cards">Cartes</button><button type="button" class="' + (SQ.view === 'table' ? 'on' : '') + '" data-a="sqView" data-k="table">Tableau</button>' + (canManage() ? '<button type="button" class="' + (SQ.view === 'analyse' ? 'on' : '') + '" data-a="sqView" data-k="analyse">🧠 Analyse</button>' : '') + '</div>';
+  if (SQ.view !== 'analyse') {
+    h += '<div class="scroll-x">' + [['all', 'Tous'], ['GB', 'Gardiens'], ['DEF', 'Défenseurs'], ['MIL', 'Milieux'], ['ATT', 'Attaquants']].map(([k, l]) => '<button type="button" class="chip' + (SQ.poste === k ? ' on' : '') + '" data-a="sqPoste" data-k="' + k + '">' + l + '</button>').join('') + '</div>';
+    if (all.length >= 6) h += '<input id="sqSearch" class="inp" type="search" value="' + esc(SQ.q) + '" placeholder="Rechercher un joueur ou un numéro…" autocomplete="off">';
+  }
   h += '<div id="sqBody" style="display:flex;flex-direction:column;gap:14px">' + squadBodyHtml() + '</div>';
   h += '</div>';
   return {
@@ -50,7 +56,7 @@ SCREENS.squad = () => {
     }
   };
 };
-ACT.sqView = (el, d) => { SQ.view = d.k; render(); };
+ACT.sqView = (el, d) => { if (d.k === 'analyse' && !canManage()) return; SQ.view = d.k; render(); };
 ACT.sqPoste = (el, d) => { SQ.poste = d.k; render(); };
 function playerForm(p, parentMode) {
   p = p || {};
