@@ -11,6 +11,7 @@ function anLoadOpts() {
     lineupMode: saved.lineupMode === 'dev' ? 'dev' : 'perf',
     lineupFmt: saved.lineupFmt || '5',
     weighted: saved.weighted !== false, // true = moyenne pondérée, false = +/- pur
+    onlyLiveHist: saved.onlyLiveHist !== false, // true = garde-fou V4.6+ (uniquement matchs avec compo.hist)
     minMatches: [1, 2, 3, 5].includes(num(saved.minMatches)) ? num(saved.minMatches) : 2,
     scoutKey: saved.scoutKey || '',
     simFmt: saved.simFmt || '5',
@@ -29,6 +30,7 @@ function anSaveOpts() {
       lineupMode: AN.lineupMode,
       lineupFmt: AN.lineupFmt,
       weighted: AN.weighted,
+      onlyLiveHist: AN.onlyLiveHist,
       minMatches: AN.minMatches,
       scoutKey: AN.scoutKey,
       simFmt: AN.simFmt,
@@ -88,7 +90,9 @@ function anMatchSegments(m) {
   if (!segs.length && Object.keys(mc.places || {}).length) {
     segs.push({ start: 0, end: dur, min: dur, formation: formationOf(m), fmt, places: mc.places });
   }
-  return { dur, hasHist: hist.length > 1 || (hist.length === 1 && !!(hist[0].evs && hist[0].evs.length)), segs };
+  // V4.6+ : tout match suivi avec le système de compo en direct possède compo.hist (figé dès le coup d'envoi)
+  const hasHist = Array.isArray(mc.hist) && mc.hist.length > 0;
+  return { dur, hasHist, segs };
 }
 
 /* Moteur principal d'analyse Coach adjoint */
@@ -98,12 +102,14 @@ function computeCoachAnalysis(opts) {
   const cat = opts.cat || AN.cat || 'all';
   const minM = Math.max(1, num(opts.minMatches || AN.minMatches) || 2);
   const weighted = opts.weighted != null ? !!opts.weighted : !!AN.weighted;
+  const onlyLiveHist = opts.onlyLiveHist != null ? !!opts.onlyLiveHist : !!AN.onlyLiveHist;
 
   const evs = sid === '*'
     ? Object.values(DB.Saisons).flatMap(s => eventsOf(s.id))
     : eventsOf(sid);
 
   const ms = [];
+  let excludedOldCount = 0;
   evs.forEach(e => {
     if (!e || !TYPE_LBL[e.type]) return;
     matchesOf(e.id).filter(isDone).forEach(m => {
@@ -111,6 +117,11 @@ function computeCoachAnalysis(opts) {
         const mc = matchCatOf(m);
         if (cat === 'noint' && mc === 'INT') return;
         if (cat !== 'noint' && mc !== cat) return;
+      }
+      const hasLiveCompo = Array.isArray(m.compo && m.compo.hist) && m.compo.hist.length > 0;
+      if (onlyLiveHist && !hasLiveCompo) {
+        excludedOldCount++;
+        return;
       }
       ms.push({ m, e });
     });
@@ -498,7 +509,7 @@ function computeCoachAnalysis(opts) {
 
   return {
     totalM, v, n, d, gf, ga, assists, assistPct,
-    histCount, startOnlyCount,
+    histCount, startOnlyCount, excludedOldCount, onlyLiveHist,
     roleMap, allRoleRows, formations, duos, pairs, subImpacts,
     timing, halves, equity, forces, axes, opponents, byCat,
     minM, weighted, sid, cat
@@ -624,7 +635,7 @@ function analyseScreenHtml() {
   if (!canManage()) return ''; // Sécurité absolue : invisible aux parents
   const curS = curSeason() || {};
   const sid = AN.sid || curS.id || reg('saison');
-  const A = computeCoachAnalysis({ sid, cat: AN.cat, minMatches: AN.minMatches, weighted: AN.weighted });
+  const A = computeCoachAnalysis({ sid, cat: AN.cat, minMatches: AN.minMatches, weighted: AN.weighted, onlyLiveHist: AN.onlyLiveHist });
   const catOpts = matchCatOptions(sid === '*' ? reg('saison') : sid);
 
   let h = '<div class="card an-ctrl">';
@@ -632,6 +643,9 @@ function analyseScreenHtml() {
     '<button type="button" class="chip' + (sid !== '*' ? ' on' : '') + '" data-a="anSid" data-v="">' + esc(curS.libelle || 'Saison') + '</button>' +
     '<button type="button" class="chip' + (sid === '*' ? ' on' : '') + '" data-a="anSid" data-v="*">Toutes</button>' +
     '<button type="button" class="chip' + (AN.weighted ? ' on' : '') + '" data-a="anWeight">⚖️ Pondérée : ' + (AN.weighted ? 'ON' : 'OFF') + '</button>' +
+    '</div>';
+  h += '<div class="row" style="gap:6px;flex-wrap:wrap">' +
+    '<button type="button" class="chip' + (AN.onlyLiveHist ? ' on' : '') + '" data-a="anLiveOnly">' + (AN.onlyLiveHist ? '🔒 Compo live suivie uniquement' : '⚠️ Tous matchs (incl. anciens)') + '</button>' +
     '</div>';
   h += '<div class="scroll-x">' +
     [['all', 'Tous'], ['noint', 'Hors interne']].concat(catOpts.map(c => [c, matchCatLbl(c)])).map(([k, l]) =>
@@ -641,9 +655,13 @@ function analyseScreenHtml() {
     '<span class="mu" style="flex:none">Seuil :</span>' +
     [1, 2, 3, 5].map(k => '<button type="button" class="chip' + (AN.minMatches === k ? ' on' : '') + '" style="min-height:28px;padding:0 9px;font-size:11.5px" data-a="anMinM" data-v="' + k + '">≥ ' + k + ' m.</button>').join('') +
     '</div>';
-  h += '<div class="an-fiab">📊 <b>' + plural(A.totalM, 'match analysé', 'matchs analysés') + '</b> · ' +
-    '<span class="win">' + A.v + 'V</span> <span class="draw">' + A.n + 'N</span> <span class="loss">' + A.d + 'D</span>' +
-    '<br><span class="mu">' + A.histCount + ' suivi complet · ' + A.startOnlyCount + ' compo départ</span></div>';
+  h += '<div class="an-fiab">' +
+    (AN.onlyLiveHist
+      ? '🔒 <b>' + plural(A.totalM, 'match fiable analysé', 'matchs fiables analysés') + '</b> · <span class="win">' + A.v + 'V</span> <span class="draw">' + A.n + 'N</span> <span class="loss">' + A.d + 'D</span>' +
+        (A.excludedOldCount ? '<br><span class="mu">' + plural(A.excludedOldCount, 'ancien match écarté', 'anciens matchs écartés') + ' (avant le suivi live des changements).</span>' : '')
+      : '⚠️ <b>' + plural(A.totalM, 'match analysé', 'matchs analysés') + '</b> · <span class="win">' + A.v + 'V</span> <span class="draw">' + A.n + 'N</span> <span class="loss">' + A.d + 'D</span>' +
+        '<br><span class="mu">' + A.histCount + ' avec suivi live · ' + A.startOnlyCount + ' anciens (compo de départ seule).</span>') +
+    '</div>';
   h += '</div>';
 
   // Sous-navigation des 4 vues
@@ -653,7 +671,9 @@ function analyseScreenHtml() {
     ).join('') + '</div>';
 
   if (!A.totalM) {
-    h += '<div class="empty">Aucun match terminé sur ce filtre pour lancer l\'analyse.</div>';
+    h += '<div class="empty">' + (AN.onlyLiveHist && A.excludedOldCount
+      ? 'Aucun match avec suivi live de la composition sur ce filtre.<br><small class="mu">' + plural(A.excludedOldCount, 'ancien match est écarté', 'anciens matchs sont écartés') + ' pour éviter une analyse faussée. L\'analyse s\'enrichira dès les prochains matchs !</small>'
+      : 'Aucun match terminé sur ce filtre pour lancer l\'analyse.') + '</div>';
     return h;
   }
 
@@ -873,6 +893,7 @@ ACT.anSid = (el, d) => { if (!canManage()) return; AN.sid = d.v || ''; anSaveOpt
 ACT.anCat = (el, d) => { if (!canManage()) return; AN.cat = d.v || 'all'; anSaveOpts(); render(); };
 ACT.anTab = (el, d) => { if (!canManage()) return; AN.tab = d.v || 'synth'; anSaveOpts(); render(); };
 ACT.anWeight = () => { if (!canManage()) return; AN.weighted = !AN.weighted; anSaveOpts(); render(); };
+ACT.anLiveOnly = () => { if (!canManage()) return; AN.onlyLiveHist = !AN.onlyLiveHist; anSaveOpts(); render(); };
 ACT.anMinM = (el, d) => { if (!canManage()) return; AN.minMatches = num(d.v) || 2; anSaveOpts(); render(); };
 ACT.anLMode = (el, d) => { if (!canManage()) return; AN.lineupMode = d.v === 'dev' ? 'dev' : 'perf'; anSaveOpts(); render(); };
 ACT.anLFmt = (el, d) => { if (!canManage()) return; AN.lineupFmt = d.v || '5'; anSaveOpts(); render(); };
