@@ -1401,5 +1401,261 @@
     return canvas;
   }
 
-  window.DLL_RECAP = { drawRecap, drawCompo, drawFiche, drawTeamStats, drawPlayerProg, pick, W, H };
+  /* V6.3 : Capsule / Poster souvenir de fin de saison (police moderne Barlow sans-serif droite façon maquette) */
+  function drawCapsule(canvas, D) {
+    const isWa = D.fmt === 'wa';
+    const light = D.theme === 'light';
+    const FM = '"Barlow",-apple-system,"Segoe UI",Roboto,sans-serif';
+    const CW_ALL = isWa ? 1080 : 1240;
+    const PADX = isWa ? 36 : 48;
+    const INNER = CW_ALL - PADX * 2;
+    const players = D.players || [];
+    const showStats = D.showStats !== false;
+    const showSquad = D.showSquad !== false && players.length > 0;
+    const showMoments = D.showMoments !== false;
+    const showNote = D.showNote !== false && !!String(D.note || '').trim();
+
+    /* Palette sombre (Bleu nuit USDF) ou claire (économie d'encre) */
+    const c1 = (D.club && D.club.c1) || '#2A4B71';
+    const c2 = (D.club && D.club.c2) || '#E5D52B';
+    const C = light ? {
+      bg0: '#FFFFFF', bg1: '#F3F6FA', tx: '#132540', mut: '#51657F',
+      gold: '#1E3F73', win: '#128547', loss: '#C62828',
+      box: '#FFFFFF', boxBd: '#CBD6E4', accentBd: '#2A4B71',
+      barTrack: '#E3EAF3', chipBg: '#EAF0F7', div: 'rgba(19,37,64,.16)'
+    } : {
+      bg0: shade(c1, .68), bg1: '#091326', tx: '#F4F7FC', mut: '#9EB3D4',
+      gold: '#F5C542', win: '#4CD08A', loss: '#FF786E',
+      box: 'rgba(17,33,64,.78)', boxBd: 'rgba(255,255,255,.12)', accentBd: 'rgba(245,197,66,.42)',
+      barTrack: 'rgba(255,255,255,.08)', chipBg: 'rgba(255,255,255,.09)', div: 'rgba(255,255,255,.14)'
+    };
+
+    /* Calcul de hauteur précis (A4 exact si possible, WhatsApp dynamique pour zéro coupure) */
+    const cols = isWa ? 3 : 4;
+    const rows = Math.ceil(players.length / cols);
+    const gapC = isWa ? 14 : 18;
+    const cardW = (INNER - gapC * (cols - 1)) / cols;
+    const drawW = Math.round(cardW * (isWa ? .64 : .56));
+    const drawH = Math.round(drawW * 534 / 380);
+    const cardBoxH = drawH + 54;
+
+    const headerH = isWa ? 168 : 172;
+    const statsH = showStats ? (isWa ? 268 : 262) : 0;
+    const squadH = showSquad ? (58 + rows * (cardBoxH + gapC) - gapC + 10) : 0;
+    const momH = showMoments ? (isWa ? 290 : 210) : 0;
+    const noteH = showNote ? (isWa ? 132 : 122) : 0;
+    const footH = 82;
+    const gapS = 22;
+    const contentH = PADX + headerH + gapS +
+      (statsH ? statsH + gapS : 0) +
+      (squadH ? squadH + gapS : 0) +
+      (momH ? momH + gapS : 0) +
+      (noteH ? noteH + gapS : 0) + footH;
+    const CH_ALL = isWa ? Math.max(1920, contentH) : Math.max(1754, contentH);
+
+    canvas.width = CW_ALL; canvas.height = CH_ALL;
+    const x = canvas.getContext('2d');
+
+    /* Fond */
+    const bg = x.createLinearGradient(0, 0, 0, CH_ALL);
+    bg.addColorStop(0, C.bg0);
+    if (!light) bg.addColorStop(.4, '#0F2340');
+    bg.addColorStop(1, C.bg1);
+    x.fillStyle = bg; x.fillRect(0, 0, CW_ALL, CH_ALL);
+    if (!light) {
+      glow(x, CW_ALL * .82, 140, 560, c2, .12);
+      glow(x, CW_ALL * .16, 300, 500, '#3868D8', .14);
+      glow(x, CW_ALL * .5, CH_ALL * .62, 760, c1, .09);
+    } else {
+      x.strokeStyle = c1; x.lineWidth = 6; rr(x, 16, 16, CW_ALL - 32, CH_ALL - 32, 26); x.stroke();
+    }
+
+    const box = (bx, by, bw, bh, rad, bd) => {
+      x.save();
+      if (!light) { x.shadowColor = 'rgba(0,0,0,.24)'; x.shadowBlur = 18; x.shadowOffsetY = 6; }
+      x.fillStyle = C.box; rr(x, bx, by, bw, bh, rad || 22); x.fill();
+      x.shadowColor = 'transparent';
+      x.lineWidth = 1.6; x.strokeStyle = bd || C.boxBd; x.stroke();
+      x.restore();
+    };
+    const vndInline = (cx, cy, v, n, d, sz, gap, alignRight) => {
+      const parts = [[v + 'V', C.win], ['·', C.mut, .72], [n + 'N', C.mut], ['·', C.mut, .72], [d + 'D', C.loss]];
+      let tw = 0;
+      parts.forEach((p, i) => { x.font = '800 ' + Math.round(sz * (p[2] || 1)) + 'px ' + FM; tw += x.measureText(p[0]).width + (i < parts.length - 1 ? gap : 0); });
+      let px = alignRight ? cx - tw : cx - tw / 2;
+      x.textAlign = 'left'; x.textBaseline = 'middle';
+      parts.forEach((p, i) => { x.font = '800 ' + Math.round(sz * (p[2] || 1)) + 'px ' + FM; x.fillStyle = p[1]; x.fillText(p[0], px, cy); px += x.measureText(p[0]).width + gap; });
+    };
+
+    /* 1. En-tête poster */
+    let y = PADX + 4;
+    const lgS = isWa ? 96 : 108;
+    if (D.club && D.club.logo) {
+      x.save(); x.beginPath(); x.arc(PADX + lgS / 2, y + lgS / 2 + 8, lgS / 2, 0, Math.PI * 2); x.clip();
+      x.drawImage(D.club.logo, PADX, y + 8, lgS, lgS); x.restore();
+      x.beginPath(); x.arc(PADX + lgS / 2, y + lgS / 2 + 8, lgS / 2, 0, Math.PI * 2);
+      x.lineWidth = 3; x.strokeStyle = light ? c1 : c2; x.stroke();
+    } else {
+      x.beginPath(); x.arc(PADX + lgS / 2, y + lgS / 2 + 8, lgS / 2, 0, Math.PI * 2);
+      x.fillStyle = c1; x.fill(); x.lineWidth = 3; x.strokeStyle = c2; x.stroke();
+      x.fillStyle = c2; x.font = '800 24px ' + FM; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillText((D.club && D.club.abrev) || 'CLUB', PADX + lgS / 2, y + lgS / 2 + 9);
+    }
+
+    const txL = PADX + lgS + 24;
+    x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+    x.fillStyle = C.gold; x.font = '700 ' + (isWa ? 20 : 21) + 'px ' + FM;
+    x.fillText('🏆 CAPSULE SOUVENIR · ' + String(D.seasonLbl || '').toUpperCase(), txL, y + 36);
+    x.fillStyle = C.tx;
+    fit(x, String(D.title || '').toUpperCase(), INNER - lgS - 320, isWa ? 50 : 60, '800', FM, false);
+    x.fillText(String(D.title || '').toUpperCase(), txL, y + (isWa ? 94 : 102));
+    x.fillStyle = C.mut; x.font = '500 ' + (isWa ? 21 : 22) + 'px ' + FM;
+    x.fillText(D.nEvents + ' rencontres · ' + D.tot.mj + ' matchs · ' + D.nClubs + ' clubs · ' + players.length + ' joueurs', txL, y + (isWa ? 132 : 140));
+
+    /* Score global à droite */
+    vndInline(CW_ALL - PADX, y + 60, D.tot.v, D.tot.n, D.tot.d, isWa ? 34 : 42, 8, true);
+    const bpS = String(D.tot.bp), bcS = String(D.tot.bc);
+    x.font = '700 ' + (isWa ? 28 : 34) + 'px ' + FM;
+    const wBc = x.measureText(bcS).width, wBp = x.measureText(bpS).width;
+    let gx = CW_ALL - PADX - wBc;
+    x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = C.loss; x.fillText(bcS, gx, y + 114);
+    gx -= 46; drawGoalRed(x, gx + 18, y + 113, 28);
+    gx -= 24 + wBp; x.fillStyle = C.win; x.fillText(bpS, gx, y + 114);
+    gx -= 36; drawBall(x, gx + 15, y + 113, 14);
+
+    y += headerH - 6;
+    x.strokeStyle = C.div; x.lineWidth = 2; x.beginPath(); x.moveTo(PADX, y); x.lineTo(CW_ALL - PADX, y); x.stroke();
+    y += gapS;
+
+    /* 2. Records & Évolution mensuelle */
+    if (showStats) {
+      const kw = (INNER - 14 * 3) / 4, kh = 98;
+      const recs = [
+        ['🔥 ' + D.streaks.maxW, 'Victoires de suite', C.win],
+        ['🛡️ ' + D.streaks.maxU, 'Sans défaite', C.tx],
+        ['🧤 ' + D.tot.cs, 'Clean sheets (' + Math.round(D.tot.cs / Math.max(1, D.tot.mj) * 100) + '%)', C.tx],
+        [D.dom.v + 'V–' + D.dom.d + 'D', '🏠 Domicile', C.gold]
+      ];
+      recs.forEach((r, i) => {
+        const bx = PADX + i * (kw + 14);
+        box(bx, y, kw, kh, 18);
+        x.textAlign = 'center'; x.textBaseline = 'middle';
+        x.fillStyle = r[2]; fit(x, r[0], kw - 20, isWa ? 30 : 35, '800', FM); x.fillText(r[0], bx + kw / 2, y + 38);
+        x.fillStyle = C.mut; x.font = '600 ' + (isWa ? 17 : 18) + 'px ' + FM; x.fillText(r[1], bx + kw / 2, y + 74);
+      });
+      const my = y + kh + 14, mh = statsH - kh - 14;
+      box(PADX, my, INNER, mh, 20);
+      x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = C.gold; x.font = '700 20px ' + FM;
+      x.fillText('📈 L\'AVENTURE MOIS PAR MOIS', PADX + 24, my + 28);
+      if (D.bestMonth) {
+        x.textAlign = 'right'; x.fillStyle = C.mut; x.font = '500 18px ' + FM;
+        x.fillText('Meilleur mois : ' + D.bestMonth.lbl + ' (' + D.bestMonth.v + 'V · ' + D.bestMonth.n + 'N · ' + D.bestMonth.d + 'D)', PADX + INNER - 24, my + 28);
+      }
+      const ms = D.months || [];
+      if (ms.length) {
+        const maxV = Math.max(1, ...ms.map(m => Math.max(m.v, m.mj)));
+        const mw = (INNER - 60) / ms.length, baseY = my + mh - 42, barMax = 62;
+        ms.forEach((m, i) => {
+          const cx = PADX + 30 + mw * (i + .5);
+          const isBest = D.bestMonth && m.key === D.bestMonth.key;
+          const bh = Math.max(10, Math.round(m.v / maxV * barMax));
+          x.fillStyle = isBest ? (light ? '#1E3F73' : '#F5C542') : C.win;
+          rr(x, cx - 28, baseY - bh, 56, bh, 8); x.fill();
+          x.textAlign = 'center'; x.textBaseline = 'bottom'; x.fillStyle = C.tx; x.font = '700 19px ' + FM;
+          x.fillText(m.v + 'V', cx, baseY - bh - 5);
+          x.textBaseline = 'top'; x.fillStyle = isBest ? C.gold : C.tx; x.font = '700 18px ' + FM;
+          x.fillText(m.lbl + (isBest ? ' ★' : ''), cx, baseY + 5);
+          x.fillStyle = C.mut; x.font = '500 15px ' + FM;
+          x.fillText(m.v + 'V ' + m.n + 'N ' + m.d + 'D', cx, baseY + 26);
+        });
+      }
+      y += statsH + gapS;
+    }
+
+    /* 3. L'équipe au complet (cartes FUT réelles, 100% positif) */
+    if (showSquad) {
+      x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = C.gold; x.font = '700 21px ' + FM;
+      x.fillText('⭐ L\'ÉQUIPE (' + players.length + ' JOUEURS)', PADX + 4, y + 18);
+      x.textAlign = 'right'; x.fillStyle = C.mut; x.font = '500 18px ' + FM;
+      x.fillText('100 % collectif · chacun a brillé', CW_ALL - PADX - 4, y + 18);
+      let sy = y + 44;
+      players.forEach((p, idx) => {
+        const r = Math.floor(idx / cols), c = idx % cols;
+        const rowCnt = Math.min(cols, players.length - r * cols);
+        const rowW = rowCnt * cardW + (rowCnt - 1) * gapC;
+        const rowStartX = PADX + (INNER - rowW) / 2;
+        const bx = rowStartX + c * (cardW + gapC), by = sy + r * (cardBoxH + gapC);
+        box(bx, by, cardW, cardBoxH, 20, C.accentBd);
+        const imgX = bx + (cardW - drawW) / 2, imgY = by + 10;
+        if (p.card && p.card.width) {
+          x.drawImage(p.card, imgX, imgY, drawW, drawH);
+        }
+        x.textAlign = 'center'; x.textBaseline = 'middle';
+        x.fillStyle = C.gold; fit(x, p.tag, cardW - 18, 17, '700', FM);
+        x.fillText(p.tag, bx + cardW / 2, by + cardBoxH - 22);
+      });
+      y += squadH + gapS;
+    }
+
+    /* 4. Moments forts & Meilleurs duos */
+    if (showMoments) {
+      if (isWa) {
+        box(PADX, y, INNER, momH, 22);
+        x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = C.gold; x.font = '700 20px ' + FM;
+        x.fillText('🎉 MOMENTS FORTS & DUOS', PADX + 22, y + 30);
+        (D.moments || []).slice(0, 4).forEach((mt, i) => {
+          x.fillStyle = C.tx; fit(x, mt, INNER - 44, 19, '500', FM);
+          x.fillText(mt, PADX + 24, y + 70 + i * 38);
+        });
+        const duoLine = (D.duos || []).slice(0, 3).map(d => '🤝 ' + d.pass + ' → ' + d.but + ' (' + d.n + '×)').join('   ');
+        if (duoLine) {
+          x.fillStyle = C.mut; fit(x, duoLine, INNER - 44, 17, '600', FM);
+          x.fillText(duoLine, PADX + 24, y + momH - 34);
+        }
+      } else {
+        const hw = (INNER - 18) / 2;
+        box(PADX, y, hw, momH, 22);
+        x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = C.gold; x.font = '700 20px ' + FM;
+        x.fillText('🎉 MOMENTS FORTS', PADX + 22, y + 32);
+        (D.moments || []).slice(0, 4).forEach((mt, i) => {
+          x.fillStyle = C.tx; fit(x, mt, hw - 44, 18, '500', FM);
+          x.fillText(mt, PADX + 22, y + 74 + i * 34);
+        });
+        box(PADX + hw + 18, y, hw, momH, 22);
+        x.fillStyle = C.gold; x.font = '700 20px ' + FM;
+        x.fillText('🤝 MEILLEURS DUOS', PADX + hw + 40, y + 32);
+        (D.duos || []).slice(0, 4).forEach((d, i) => {
+          const dy = y + 74 + i * 34;
+          x.textAlign = 'left'; x.fillStyle = C.tx; x.font = '600 19px ' + FM;
+          x.fillText((i + 1) + '.  ' + d.pass + '  →  ' + d.but, PADX + hw + 42, dy);
+          x.textAlign = 'right'; x.fillStyle = C.gold; x.font = '800 20px ' + FM;
+          x.fillText(d.n + '×', CW_ALL - PADX - 24, dy);
+        });
+      }
+      y += momH + gapS;
+    }
+
+    /* 5. Mot de fin de saison */
+    if (showNote) {
+      box(PADX, y, INNER, noteH, 22, C.accentBd);
+      x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = C.gold; x.font = '700 19px ' + FM;
+      x.fillText('💛 LE MOT DE FIN DE SAISON', CW_ALL / 2, y + 28);
+      x.fillStyle = C.tx; x.font = '500 ' + (isWa ? 19 : 20) + 'px ' + FM;
+      const lines = wrapLines(x, '« ' + String(D.note).trim() + ' »', INNER - 64, 3);
+      lines.forEach((ln, i) => x.fillText(ln, CW_ALL / 2, y + 62 + i * 26));
+    }
+
+    /* Footer */
+    x.strokeStyle = C.div; x.lineWidth = 1.5;
+    x.beginPath(); x.moveTo(PADX, CH_ALL - 46); x.lineTo(CW_ALL / 2 - 170, CH_ALL - 46); x.stroke();
+    x.beginPath(); x.moveTo(CW_ALL / 2 + 170, CH_ALL - 46); x.lineTo(CW_ALL - PADX, CH_ALL - 46); x.stroke();
+    x.fillStyle = C.mut; x.font = '700 20px ' + FM; x.textAlign = 'center'; x.textBaseline = 'middle';
+    if (D.appIcon) {
+      x.save(); rr(x, CW_ALL / 2 - 142, CH_ALL - 64, 36, 36, 8); x.clip(); x.drawImage(D.appIcon, CW_ALL / 2 - 142, CH_ALL - 64, 36, 36); x.restore();
+    }
+    x.fillText('DANS LA LUCARNE', CW_ALL / 2 + 18, CH_ALL - 45);
+    return canvas;
+  }
+
+  window.DLL_RECAP = { drawRecap, drawCompo, drawFiche, drawTeamStats, drawPlayerProg, drawCapsule, pick, W, H };
 })();

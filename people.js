@@ -727,6 +727,7 @@ function teamStatsHtml(sid) {
   const nClubs = knownClubs(sid, 'NOINT').length;
   const vndHtml = (v, n, d) => '<span class="win">' + v + 'V</span> <span style="color:var(--mu);font-size:.7em">·</span> <span style="color:var(--mu)">' + n + 'N</span> <span style="color:var(--mu);font-size:.7em">·</span> <span class="loss">' + d + 'D</span>';
   h += '<button type="button" class="btn wa" style="min-height:46px" data-a="shareTeamStats" data-sid="' + esc(sid) + '">Partage via WhatsApp</button>';
+  h += '<button type="button" class="btn2" style="min-height:44px;border-color:rgba(var(--c2-rgb),.5);color:var(--c2);font-weight:700" data-a="openCapsule" data-sid="' + esc(sid) + '">🏆 Capsule de fin de saison (Poster A4 / PDF)</button>';
   /* KPIs + Records */
   h += '<div class="card" style="gap:10px"><div class="lbl-row"><p class="lbl" style="margin:0">📊 Bilan &amp; Records de l\'équipe</p><span class="mu" style="font-size:12px">' + T.mj + ' matchs</span></div>' +
     '<div class="st-grid">' +
@@ -796,6 +797,116 @@ function teamStatsHtml(sid) {
 }
 ACT.stCat = (el, d) => { PAL.stCat = d.k; render(); };
 ACT.openAdv = (el, d) => { const sid = (d && d.sid) || PAL.sid || reg('saison'); go('list', { sid, f: 'adv' }); };
+/* ---------- V6.3 : Capsule / Poster souvenir de fin de saison ---------- */
+const CAP_DEF_NOTE = 'Quelle belle aventure ensemble cette saison ! Merci aux enfants pour leur sourire, leur esprit d\'équipe et leurs progrès, et merci aux parents et coachs !';
+function capOpts() {
+  return LS.get('capOpts', { fmt: 'a4', theme: 'dark', showStats: true, showSquad: true, showMoments: true, showNote: true, note: CAP_DEF_NOTE });
+}
+ACT.openCapsule = (el, d) => { go('capsule', { sid: (d && d.sid) || PAL.sid || reg('saison') }); };
+let CAP_CANVAS = null;
+async function buildCapsuleCanvas(sid) {
+  const opt = capOpts();
+  const D = seasonCapsuleData(sid);
+  const S = D.season || {};
+  let logo = null; try { if (S.logo && imgData(S.logo)) logo = await loadImage(imgData(S.logo)); } catch (e) {}
+  const players = D.players.map(p => {
+    let card = null;
+    try {
+      const cd = cardData(p.id, false);
+      cd.stats = [['MJ', p.mj], ['B', p.b], ['PD', p.pd]];
+      card = document.createElement('canvas');
+      PFT_CARDS.drawCard(card, cd, .95);
+    } catch (e) {}
+    return Object.assign({}, p, { card });
+  });
+  const cv = document.createElement('canvas');
+  DLL_RECAP.drawCapsule(cv, {
+    fmt: opt.fmt, theme: opt.theme,
+    showStats: opt.showStats !== false,
+    showSquad: opt.showSquad !== false,
+    showMoments: opt.showMoments !== false,
+    showNote: opt.showNote !== false,
+    note: opt.note || '',
+    club: { name: S.club || '', abrev: S.abrev || '', cat: S.categorie || '', c1: S.couleur1 || '#2A4B71', c2: S.couleur2 || '#E5D52B', logo },
+    seasonLbl: sid === '*' ? 'CARRIÈRE' : ('SAISON ' + (S.libelle || '')),
+    title: [S.club || 'Club', S.categorie || ''].filter(Boolean).join(' · '),
+    nEvents: D.nEvents, nClubs: D.nClubs,
+    tot: D.tot, dom: D.dom, ext: D.ext, streaks: D.streaks,
+    months: D.months, duos: D.duos, players, moments: D.moments, bestMonth: D.bestMonth,
+    appIcon: APP_ICON.complete && APP_ICON.naturalWidth ? APP_ICON : null
+  });
+  CAP_CANVAS = cv;
+  return cv;
+}
+async function refreshCapsulePreview(sid) {
+  const wrap = $('#capPreview'); if (!wrap) return;
+  try {
+    const cv = await buildCapsuleCanvas(sid);
+    cv.style.width = '100%'; cv.style.height = 'auto'; cv.style.borderRadius = '16px'; cv.style.display = 'block';
+    wrap.innerHTML = ''; wrap.appendChild(cv);
+  } catch (e) {
+    wrap.innerHTML = '<div class="empty">Impossible de générer l\'aperçu.</div>';
+  }
+}
+SCREENS.capsule = p => {
+  const sid = p.sid || PAL.sid || reg('saison'), opt = capOpts();
+  const S = (sid !== '*' && DB.Saisons[sid]) || curSeason() || {};
+  let h = topBar('Capsule souvenir', [S.club, S.categorie, sid === '*' ? 'Carrière' : S.libelle].filter(Boolean).join(' · '), { back: true });
+  h += '<div class="main">';
+  h += '<div class="card" style="gap:10px">' +
+    '<div class="seg" style="padding:3px">' +
+    '<button type="button" class="' + (opt.fmt === 'a4' ? 'on' : '') + '" data-a="capOpt" data-k="fmt" data-v="a4">📄 Poster A4 (PDF)</button>' +
+    '<button type="button" class="' + (opt.fmt === 'wa' ? 'on' : '') + '" data-a="capOpt" data-k="fmt" data-v="wa">📱 WhatsApp 9:16</button></div>' +
+    '<div class="seg" style="padding:3px">' +
+    '<button type="button" class="' + (opt.theme === 'dark' ? 'on' : '') + '" data-a="capOpt" data-k="theme" data-v="dark">🌙 Bleu nuit USDF</button>' +
+    '<button type="button" class="' + (opt.theme === 'light' ? 'on' : '') + '" data-a="capOpt" data-k="theme" data-v="light">☀️ Clair (éco encre)</button></div>' +
+    '<div class="chips">' +
+    [['showSquad', 'Joueurs'], ['showStats', 'Records & Mois'], ['showMoments', 'Moments & Duos'], ['showNote', 'Mot final']].map(([k, l]) =>
+      '<button type="button" class="chip' + (opt[k] !== false ? ' on' : '') + '" data-a="capOpt" data-k="' + k + '">' + (opt[k] !== false ? '✓ ' : '') + l + '</button>'
+    ).join('') + '</div>' +
+    '<div class="field"><label for="capNote">Mot de fin de saison</label><textarea id="capNote" class="inp" rows="2" style="resize:vertical">' + esc(opt.note || '') + '</textarea></div>' +
+    '<div class="row"><button type="button" class="btn2" data-a="capPrint" data-sid="' + esc(sid) + '">🖨️ Imprimer / PDF A4</button><button type="button" class="btn wa" data-a="capShare" data-sid="' + esc(sid) + '">Partage via WhatsApp</button></div>' +
+    '</div>';
+  h += '<div id="capPreview" class="card" style="padding:8px;align-items:center"><div class="spin"></div></div>';
+  h += '</div>';
+  return {
+    html: h,
+    after: () => {
+      refreshCapsulePreview(sid);
+      const ta = $('#capNote');
+      if (ta) {
+        let tm = 0;
+        ta.oninput = () => {
+          const o = capOpts(); o.note = ta.value; LS.set('capOpts', o);
+          clearTimeout(tm); tm = setTimeout(() => refreshCapsulePreview(sid), 450);
+        };
+      }
+    }
+  };
+};
+ACT.capOpt = (el, d) => {
+  const o = capOpts();
+  if (d.k === 'fmt' || d.k === 'theme') o[d.k] = d.v;
+  else o[d.k] = o[d.k] === false;
+  LS.set('capOpts', o);
+  render();
+};
+ACT.capShare = async (el, d) => {
+  const sid = (d && d.sid) || cur().p.sid || reg('saison');
+  const cv = await buildCapsuleCanvas(sid);
+  const S = (sid !== '*' && DB.Saisons[sid]) || curSeason() || {};
+  const txt = '🏆 Capsule souvenir ' + [S.club, S.categorie, sid === '*' ? 'Carrière' : S.libelle].filter(Boolean).join(' ') + ' — Merci à toute l\'équipe ! ⚽';
+  shareCanvas(cv, 'capsule-' + String(S.club || 'equipe').replace(/[^a-z0-9]+/gi, '-').toLowerCase(), txt, 'Capsule souvenir');
+};
+ACT.capPrint = async (el, d) => {
+  const sid = (d && d.sid) || cur().p.sid || reg('saison');
+  const cv = await buildCapsuleCanvas(sid);
+  const dataUrl = cv.toDataURL('image/png');
+  const w = window.open('', '_blank');
+  if (!w) { shareCanvas(cv, 'capsule-a4', 'Poster souvenir A4', 'Capsule souvenir'); return toast('Pop-up bloqué : image prête à partager.'); }
+  w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Capsule souvenir</title><style>@page{size:A4 portrait;margin:0}html,body{margin:0;padding:0;background:#fff;text-align:center}img{width:100%;height:auto;max-height:100vh;object-fit:contain}</style></head><body><img src="' + dataUrl + '" onload="setTimeout(function(){window.print()},250)"></body></html>');
+  w.document.close();
+};
 ACT.shareTeamStats = async (el, d) => {
   const sid = (d && d.sid) || PAL.sid || reg('saison'), stCat = PAL.stCat || 'all';
   const S = (sid !== '*' && DB.Saisons[sid]) || curSeason() || {};
