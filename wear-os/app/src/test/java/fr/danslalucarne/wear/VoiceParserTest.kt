@@ -29,6 +29,12 @@ class VoiceParserTest {
     fun parsesGoalCscAndOpponent() {
         assertEquals(VoiceCommand.GoalCsc, VoiceParser.parse("contre son camp", squad))
         assertEquals(VoiceCommand.GoalOpp, VoiceParser.parse("but adverse", squad))
+        assertEquals(VoiceCommand.GoalOpp, VoiceParser.parse("but pour eux", squad))
+        assertEquals(VoiceCommand.GoalOpp, VoiceParser.parse("pour eux", squad))
+        assertEquals(VoiceCommand.GoalOpp, VoiceParser.parse("but adversaire", squad))
+        assertEquals(VoiceCommand.GoalOpp, VoiceParser.parse("contre nous", squad))
+        assertEquals(VoiceCommand.GoalOpp, VoiceParser.parse("encaissé", squad))
+        assertEquals(VoiceCommand.GoalOpp, VoiceParser.parse("eux", squad))
     }
 
     @Test

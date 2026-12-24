@@ -29,8 +29,7 @@ data class WatchUiState(
     val snapshot: AppSnapshot = AppSnapshot(),
     val activeMatchId: String? = null,
     val pendingOps: Int = 0,
-    val syncing: Boolean = false,
-    val nowMs: Long = System.currentTimeMillis()
+    val syncing: Boolean = false
 )
 
 class MatchRepository(context: Context) {
@@ -48,11 +47,9 @@ class MatchRepository(context: Context) {
     val state: StateFlow<WatchUiState> = _state.asStateFlow()
 
     private var pollJob: Job? = null
-    private var clockJob: Job? = null
     private var toastJob: Job? = null
 
     init {
-        startClockLoop()
         if (store.accessCode.length >= 8) {
             ensureRoleAndRefresh()
         }
@@ -68,16 +65,6 @@ class MatchRepository(context: Context) {
                 }
             }
             syncInternal(silent = false)
-        }
-    }
-
-    private fun startClockLoop() {
-        clockJob?.cancel()
-        clockJob = scope.launch {
-            while (isActive) {
-                _state.value = _state.value.copy(nowMs = System.currentTimeMillis())
-                delay(1000L)
-            }
         }
     }
 
@@ -152,16 +139,23 @@ class MatchRepository(context: Context) {
             return
         }
         val snap = _state.value.snapshot
-        val realPlayers = snap.players.values.take(6).toList()
         val playersMap = snap.players.toMutableMap()
-        val demoSquad = if (realPlayers.size >= 5) realPlayers else listOf(
-            Player("DEMO_J1", "Paul", "10", "ATT"),
-            Player("DEMO_J2", "Maxime", "9", "MIL"),
-            Player("DEMO_J3", "Owen", "8", "MIL"),
-            Player("DEMO_J4", "Luca", "5", "DEF"),
-            Player("DEMO_J5", "Ayoub", "16", "GB"),
-            Player("DEMO_J6", "Rayan", "11", "ATT")
-        ).also { list -> list.forEach { playersMap[it.id] = it } }
+        val realSorted = snap.players.values.distinctBy { it.id }.sortedWith(
+            compareByDescending<Player> { it.poste == "GB" }.thenBy { it.nom }
+        )
+        val demoSquad = if (realSorted.size >= 7) {
+            realSorted.take(7)
+        } else {
+            listOf(
+                Player("DEMO_J1", "Paul", "10", "ATT"),
+                Player("DEMO_J2", "Maxime", "9", "MIL"),
+                Player("DEMO_J3", "Owen", "8", "MIL"),
+                Player("DEMO_J4", "Luca", "5", "DEF"),
+                Player("DEMO_J5", "Ayoub", "16", "GB"),
+                Player("DEMO_J6", "Rayan", "11", "ATT"),
+                Player("DEMO_J7", "Gino", "7", "MIL")
+            ).also { list -> list.forEach { playersMap[it.id] = it } }
+        }
 
         val ids = demoSquad.map { it.id }
         val gkId = demoSquad.firstOrNull { it.poste == "GB" }?.id ?: ids.last()
@@ -386,7 +380,6 @@ class MatchRepository(context: Context) {
 
     fun undoLastGoal(mid: String) {
         val snap0 = _state.value.snapshot
-        val m0 = snap0.matches[mid] ?: return
         val last = snap0.goals.values
             .filter { it.match == mid }
             .maxWithOrNull(compareBy<GoalRow> { it.creeLe }.thenBy { it.minute })
@@ -394,15 +387,22 @@ class MatchRepository(context: Context) {
             showToast("Aucun but à annuler")
             return
         }
-        val nextGoals = snap0.goals.toMutableMap().apply { remove(last.id) }
+        deleteGoal(mid, last.id, toastPrefix = "VAR : but annulé")
+    }
+
+    fun deleteGoal(mid: String, goalId: String, toastPrefix: String = "But supprimé") {
+        val snap0 = _state.value.snapshot
+        val m0 = snap0.matches[mid] ?: return
+        if (!snap0.goals.containsKey(goalId)) return
+        val nextGoals = snap0.goals.toMutableMap().apply { remove(goalId) }
         val bp = nextGoals.values.count { it.match == mid && it.camp == "nous" }
         val bc = nextGoals.values.count { it.match == mid && it.camp == "eux" }
         val nextMatches = snap0.matches.toMutableMap().apply { put(mid, m0.copy(butsPour = bp, butsContre = bc)) }
         _state.value = _state.value.copy(snapshot = snap0.copy(matches = nextMatches, goals = nextGoals))
 
         val mRow = JSONObject().put("id", mid).put("butsPour", bp).put("butsContre", bc)
-        enqueueAndSync(mid, listOf(delOp("Buts", last.id), putOp("Matchs", mRow)))
-        showToast("But annulé ($bp–$bc)")
+        enqueueAndSync(mid, listOf(delOp("Buts", goalId), putOp("Matchs", mRow)))
+        showToast("$toastPrefix ($bp–$bc)")
     }
 
     fun swapGoalkeeper(mid: String, newGkId: String) {

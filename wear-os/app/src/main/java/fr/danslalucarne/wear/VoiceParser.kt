@@ -65,7 +65,20 @@ object VoiceParser {
 
         // CSC / But adverse
         if (t == "csc" || t.contains("contre son camp")) return VoiceCommand.GoalCsc
-        if (t.contains("but adverse") || t.contains("but eux") || t.contains("but encaisse") || t.contains("ils ont marque")) {
+        if (
+            t == "eux" ||
+            t.contains("pour eux") ||
+            t.contains("but eux") ||
+            t.contains("but adverse") ||
+            t.contains("but adversaire") ||
+            t.contains("adversaire") ||
+            t.contains("but encaisse") ||
+            t.contains("encaisse") ||
+            t.contains("contre nous") ||
+            t.contains("ils ont marque") ||
+            t.contains("autre equipe") ||
+            t.contains("equipe adverse")
+        ) {
             return VoiceCommand.GoalOpp
         }
 

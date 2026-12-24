@@ -17,8 +17,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,17 +39,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +60,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
 import androidx.wear.compose.material.Button
 import androidx.wear.compose.material.ButtonDefaults
 import androidx.wear.compose.material.Chip
@@ -72,7 +70,7 @@ import androidx.wear.compose.material.HorizontalPageIndicator
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.PageIndicatorState
 import androidx.wear.compose.material.Text
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 private val BgDeep = Color(0xFF091326)
 private val CardBg = Color(0xFF15294A)
@@ -230,9 +228,7 @@ private fun MatchListScreen(
     onRefresh: () -> Unit,
     onLogout: () -> Unit
 ) {
-    val listState = rememberScalingLazyListState()
-    val focusRequester = remember { FocusRequester() }
-    val coroutineScope = rememberCoroutineScope()
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
 
     val orderedMatches = remember(state.snapshot) {
         state.snapshot.matches.values.sortedWith(
@@ -247,19 +243,13 @@ private fun MatchListScreen(
         ).take(12)
     }
 
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
-
     ScalingLazyColumn(
         state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .onRotaryScrollEvent {
-                coroutineScope.launch { listState.scrollBy(it.verticalScrollPixels) }
-                true
-            }
-            .focusRequester(focusRequester)
-            .focusable(),
-        contentPadding = PaddingValues(top = 24.dp, bottom = 28.dp, start = 14.dp, end = 14.dp),
+        modifier = Modifier.fillMaxSize(),
+        autoCentering = null,
+        flingBehavior = ScrollableDefaults.flingBehavior(),
+        rotaryScrollableBehavior = RotaryScrollableDefaults.behavior(listState),
+        contentPadding = PaddingValues(top = 28.dp, bottom = 36.dp, start = 14.dp, end = 14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         item {
@@ -344,9 +334,15 @@ private sealed class ActiveOverlay {
     data object PickScorer : ActiveOverlay()
     data class PickAssist(val scorerId: String) : ActiveOverlay()
     data object PickGk : ActiveOverlay()
-    data object PickSubIn : ActiveOverlay()
-    data class PickSubOut(val inId: String) : ActiveOverlay()
+    data object PickSubOut : ActiveOverlay()
+    data class PickSubIn(val outId: String) : ActiveOverlay()
+    data object GoalsList : ActiveOverlay()
 }
+
+private data class GoalListEntry(
+    val goal: GoalRow,
+    val scoreAfter: String
+)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -361,15 +357,36 @@ private fun MatchRemotePager(
     var overlay by remember { mutableStateOf<ActiveOverlay>(ActiveOverlay.None) }
 
     val squadPlayers = remember(match.compo.joueurs, state.snapshot.players) {
-        val list = match.compo.joueurs.mapNotNull { state.snapshot.players[it] }
+        val list = match.compo.joueurs.mapNotNull { state.snapshot.players[it] }.distinctBy { it.id }
         if (list.isNotEmpty()) list else state.snapshot.players.values.sortedBy { it.nom }
     }
     val onPitchIds = remember(match.compo.places) { match.compo.places.values.toSet() }
-    val benchPlayers = squadPlayers.filter { it.id !in onPitchIds }
-    val pitchPlayers = squadPlayers.filter { it.id in onPitchIds }
+    val gkId = match.compo.places["0"]
+    val pitchPlayers = remember(squadPlayers, onPitchIds) { squadPlayers.filter { it.id in onPitchIds } }
+    val benchPlayers = remember(squadPlayers, onPitchIds) { squadPlayers.filter { it.id !in onPitchIds } }
+
+    // Buts du match ordonnés du plus récent au plus ancien, avec le score cumulé à chaque but
+    val goalEntries = remember(state.snapshot.goals, match.id) {
+        val chronoGoals = state.snapshot.goals.values
+            .filter { it.match == match.id }
+            .sortedWith(compareBy<GoalRow> { it.creeLe }.thenBy { it.minute })
+        var bp = 0
+        var bc = 0
+        chronoGoals.map { g ->
+            if (g.camp == "nous") bp++ else bc++
+            GoalListEntry(g, "$bp–$bc")
+        }.reversed()
+    }
+
+    val voicePrompt = if (pagerState.currentPage == 1) {
+        "Ex: Changement Luca par Owen · ou gardien Ayoub"
+    } else {
+        "Ex: But Paul passe Maxime · ou « pour eux »"
+    }
 
     val launchSpeech = rememberVoiceLauncher(
         context = context,
+        prompt = voicePrompt,
         onResult = { phrase ->
             val cmd = VoiceParser.parse(phrase, squadPlayers)
             when (cmd) {
@@ -401,19 +418,19 @@ private fun MatchRemotePager(
                 is VoiceCommand.Unknown -> {
                     haptic(context, false)
                     repo.showVoiceFeedback("🎙️ « ${cmd.raw.take(22)} » ?")
-                    // Secours tactile immédiat si incompris
                     overlay = if (pagerState.currentPage == 1) ActiveOverlay.PickGk else ActiveOverlay.PickScorer
                 }
             }
         }
     )
 
-    // Overlay de sélection tactile (couronne rotative active !)
+    // Overlays tactiles (scroll fluide natif par couronne)
     when (val ov = overlay) {
         ActiveOverlay.PickScorer -> {
             PlayerPickerOverlay(
                 title = "Buteur ?",
                 players = squadPlayers,
+                tagFor = { if (it.id == gkId) "GB" else null },
                 topAction = "CSC adverse" to {
                     haptic(context, true)
                     repo.addGoal(match.id, "nous", special = "csc")
@@ -428,6 +445,7 @@ private fun MatchRemotePager(
             PlayerPickerOverlay(
                 title = "Passeur ?",
                 players = squadPlayers.filter { it.id != ov.scorerId },
+                tagFor = { if (it.id == gkId) "GB" else null },
                 topAction = "Sans passe" to {
                     haptic(context, true)
                     repo.addGoal(match.id, "nous", buteurId = ov.scorerId)
@@ -446,6 +464,7 @@ private fun MatchRemotePager(
             PlayerPickerOverlay(
                 title = "Nouveau GB ?",
                 players = squadPlayers,
+                tagFor = { if (it.id == gkId) "ACTUEL" else if (it.id in onPitchIds) "TERRAIN" else "BANC" },
                 topAction = null,
                 onPick = { p ->
                     haptic(context, true)
@@ -456,27 +475,44 @@ private fun MatchRemotePager(
             )
             return
         }
-        ActiveOverlay.PickSubIn -> {
+        ActiveOverlay.PickSubOut -> {
+            val outCandidates = if (pitchPlayers.isNotEmpty()) pitchPlayers else squadPlayers
             PlayerPickerOverlay(
-                title = "Entrant ?",
-                players = if (benchPlayers.isNotEmpty()) benchPlayers else squadPlayers,
+                title = "Sortant · Terrain (${outCandidates.size})",
+                players = outCandidates,
+                tagFor = { if (it.id == gkId) "GB" else "TERRAIN" },
                 topAction = null,
-                onPick = { p -> overlay = ActiveOverlay.PickSubOut(p.id) },
+                onPick = { p -> overlay = ActiveOverlay.PickSubIn(p.id) },
                 onCancel = { overlay = ActiveOverlay.None }
             )
             return
         }
-        is ActiveOverlay.PickSubOut -> {
+        is ActiveOverlay.PickSubIn -> {
+            val inCandidates = if (benchPlayers.isNotEmpty()) benchPlayers else squadPlayers.filter { it.id != ov.outId }
+            val outName = state.snapshot.players[ov.outId]?.nom ?: "?"
             PlayerPickerOverlay(
-                title = "Sortant ?",
-                players = if (pitchPlayers.isNotEmpty()) pitchPlayers else squadPlayers.filter { it.id != ov.inId },
+                title = "Entrant pour $outName (${inCandidates.size})",
+                players = inCandidates,
+                tagFor = { if (it.id in onPitchIds) "ÉCHANGE" else "BANC" },
                 topAction = null,
                 onPick = { p ->
                     haptic(context, true)
-                    repo.substitutePlayers(match.id, ov.inId, p.id)
+                    repo.substitutePlayers(match.id, ov.outId, p.id)
                     overlay = ActiveOverlay.None
                 },
                 onCancel = { overlay = ActiveOverlay.None }
+            )
+            return
+        }
+        ActiveOverlay.GoalsList -> {
+            GoalsListOverlay(
+                goals = goalEntries,
+                players = state.snapshot.players,
+                onDelete = { gid ->
+                    haptic(context, true)
+                    repo.deleteGoal(match.id, gid)
+                },
+                onClose = { overlay = ActiveOverlay.None }
             )
             return
         }
@@ -496,24 +532,29 @@ private fun MatchRemotePager(
             when (page) {
                 0 -> ScorePage(
                     match = match,
-                    nowMs = state.nowMs,
+                    goalCount = goalEntries.size,
                     repo = repo,
                     onKickoff = { haptic(context, true); repo.kickoff(match.id) },
                     onGoalUs = { overlay = ActiveOverlay.PickScorer },
                     onGoalOpp = { haptic(context, true); repo.addGoal(match.id, "eux") },
-                    onMic = launchSpeech
+                    onMic = launchSpeech,
+                    onVar = { haptic(context, true); repo.undoLastGoal(match.id) }
                 )
                 1 -> RotationsPage(
                     match = match,
                     players = state.snapshot.players,
+                    pitchCount = pitchPlayers.size,
+                    benchCount = benchPlayers.size,
                     onChangeGk = { overlay = ActiveOverlay.PickGk },
-                    onSub = { overlay = ActiveOverlay.PickSubIn },
+                    onSub = { overlay = ActiveOverlay.PickSubOut },
                     onMic = launchSpeech
                 )
                 else -> ControlsPage(
                     match = match,
+                    goalCount = goalEntries.size,
                     pendingOps = state.pendingOps,
                     repo = repo,
+                    onOpenGoals = { overlay = ActiveOverlay.GoalsList },
                     onBack = onBack
                 )
             }
@@ -530,13 +571,28 @@ private fun MatchRemotePager(
 @Composable
 private fun ScorePage(
     match: MatchRow,
-    nowMs: Long,
+    goalCount: Int,
     repo: MatchRepository,
     onKickoff: () -> Unit,
     onGoalUs: () -> Unit,
     onGoalOpp: () -> Unit,
-    onMic: () -> Unit
+    onMic: () -> Unit,
+    onVar: () -> Unit
 ) {
+    // Ticker local : évite de recomposer toutes les listes / overlays chaque seconde !
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val running = match.statut == "en_cours" && match.chrono.paused == null && !match.chrono.mt
+    LaunchedEffect(running, match.id) {
+        if (!running) {
+            nowMs = System.currentTimeMillis()
+            return@LaunchedEffect
+        }
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+
     val isDemo = match.id == DEMO_MATCH_ID
     val clk = when {
         match.statut == "prevu" -> if (isDemo) "🧪 ESSAI" else "PRÊT"
@@ -595,11 +651,31 @@ private fun ScorePage(
                 }
             }
             Spacer(Modifier.height(6.dp))
-            CompactChip(
-                onClick = onMic,
-                label = { Text("🎙️ Vocal", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                colors = ChipDefaults.secondaryChipColors(backgroundColor = CardBg)
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CompactChip(
+                    onClick = onMic,
+                    label = { Text("🎙️ Vocal", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                    colors = ChipDefaults.secondaryChipColors(backgroundColor = CardBg)
+                )
+                CompactChip(
+                    onClick = onVar,
+                    enabled = goalCount > 0,
+                    label = {
+                        Text(
+                            "↩ VAR",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (goalCount > 0) UsdfGold else Color(0x66FFFFFF)
+                        )
+                    },
+                    colors = ChipDefaults.secondaryChipColors(
+                        backgroundColor = if (goalCount > 0) Color(0xFF3A3114) else Color(0xFF1A2233)
+                    )
+                )
+            }
         }
     }
 }
@@ -608,6 +684,8 @@ private fun ScorePage(
 private fun RotationsPage(
     match: MatchRow,
     players: Map<String, Player>,
+    pitchCount: Int,
+    benchCount: Int,
     onChangeGk: () -> Unit,
     onSub: () -> Unit,
     onMic: () -> Unit
@@ -618,8 +696,20 @@ private fun RotationsPage(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text("🧤 $gkName · ${match.compo.formation}", color = UsdfGold, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(8.dp))
+        Text(
+            "🧤 $gkName · ${match.compo.formation}",
+            color = UsdfGold,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            "Terrain : $pitchCount · Banc : $benchCount",
+            color = Muted,
+            fontSize = 10.sp
+        )
+        Spacer(Modifier.height(6.dp))
         Chip(
             onClick = onChangeGk,
             modifier = Modifier.fillMaxWidth(),
@@ -645,17 +735,22 @@ private fun RotationsPage(
 @Composable
 private fun ControlsPage(
     match: MatchRow,
+    goalCount: Int,
     pendingOps: Int,
     repo: MatchRepository,
+    onOpenGoals: () -> Unit,
     onBack: () -> Unit
 ) {
-    val listState = rememberScalingLazyListState()
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val (mtN, _) = repo.mtCfg(match)
     val isDemo = match.id == DEMO_MATCH_ID
     ScalingLazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 22.dp, bottom = 28.dp, start = 16.dp, end = 16.dp),
+        autoCentering = null,
+        flingBehavior = ScrollableDefaults.flingBehavior(),
+        rotaryScrollableBehavior = RotaryScrollableDefaults.behavior(listState),
+        contentPadding = PaddingValues(top = 28.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         item {
@@ -664,6 +759,14 @@ private fun ControlsPage(
                 color = if (isDemo || pendingOps > 0) UsdfGold else WinText,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
+            )
+        }
+        item {
+            Chip(
+                onClick = onOpenGoals,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ChipDefaults.secondaryChipColors(backgroundColor = Color(0xFF1F3B68)),
+                label = { Text("📋 Liste des buts ($goalCount)", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
             )
         }
         if (isDemo) {
@@ -708,9 +811,10 @@ private fun ControlsPage(
         item {
             Chip(
                 onClick = { repo.undoLastGoal(match.id) },
+                enabled = goalCount > 0,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ChipDefaults.secondaryChipColors(backgroundColor = CardBg),
-                label = { Text("↩️ Annuler dernier but", fontSize = 12.sp) }
+                label = { Text("↩️ VAR : annuler dernier but", fontSize = 12.sp) }
             )
         }
         if (match.statut != "termine") {
@@ -733,35 +837,128 @@ private fun ControlsPage(
 }
 
 @Composable
+private fun GoalsListOverlay(
+    goals: List<GoalListEntry>,
+    players: Map<String, Player>,
+    onDelete: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
+    ScalingLazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BgDeep),
+        autoCentering = null,
+        flingBehavior = ScrollableDefaults.flingBehavior(),
+        rotaryScrollableBehavior = RotaryScrollableDefaults.behavior(listState),
+        contentPadding = PaddingValues(top = 28.dp, bottom = 36.dp, start = 14.dp, end = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        item {
+            Text(
+                "Liste des buts (${goals.size})",
+                color = UsdfGold,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+        if (goals.isEmpty()) {
+            item {
+                Text(
+                    "Aucun but marqué",
+                    color = Muted,
+                    fontSize = 11.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            item {
+                Text(
+                    "Appui sur un but = supprimer",
+                    color = Muted,
+                    fontSize = 9.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+            items(goals, key = { it.goal.id }) { entry ->
+                val g = entry.goal
+                val isUs = g.camp == "nous"
+                val title = when {
+                    !isUs -> "But adverse"
+                    g.special == "csc" -> "CSC adverse"
+                    g.buteur.isNotEmpty() -> players[g.buteur]?.nom ?: "But"
+                    else -> "But marqué"
+                }
+                val assist = if (isUs && g.passeur.isNotEmpty()) {
+                    players[g.passeur]?.nom?.let { " · PD $it" }.orEmpty()
+                } else ""
+                Chip(
+                    onClick = { onDelete(g.id) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ChipDefaults.chipColors(
+                        backgroundColor = if (isUs) Color(0xFF174A32) else Color(0xFF4B1D24)
+                    ),
+                    label = {
+                        Text(
+                            "${if (isUs) "⚽" else "🥅"} $title",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    secondaryLabel = {
+                        Text(
+                            "${g.minute}' · ${entry.scoreAfter}$assist",
+                            color = if (isUs) WinText else Color(0xFFFFB4AE),
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                )
+            }
+        }
+        item {
+            Spacer(Modifier.height(4.dp))
+            CompactChip(onClick = onClose, label = { Text("← Retour", fontSize = 11.sp) })
+        }
+    }
+}
+
+@Composable
 private fun PlayerPickerOverlay(
     title: String,
     players: List<Player>,
+    tagFor: (Player) -> String?,
     topAction: Pair<String, () -> Unit>?,
     onPick: (Player) -> Unit,
     onCancel: () -> Unit
 ) {
-    val listState = rememberScalingLazyListState()
-    val focusRequester = remember { FocusRequester() }
-    val coroutineScope = rememberCoroutineScope()
-
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
 
     ScalingLazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .background(BgDeep)
-            .onRotaryScrollEvent {
-                coroutineScope.launch { listState.scrollBy(it.verticalScrollPixels) }
-                true
-            }
-            .focusRequester(focusRequester)
-            .focusable(),
-        contentPadding = PaddingValues(top = 24.dp, bottom = 28.dp, start = 16.dp, end = 16.dp),
+            .background(BgDeep),
+        autoCentering = null,
+        flingBehavior = ScrollableDefaults.flingBehavior(),
+        rotaryScrollableBehavior = RotaryScrollableDefaults.behavior(listState),
+        contentPadding = PaddingValues(top = 28.dp, bottom = 36.dp, start = 14.dp, end = 14.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         item {
-            Text(title, color = UsdfGold, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+            Text(
+                title,
+                color = UsdfGold,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         topAction?.let { (lbl, act) ->
             item {
@@ -773,12 +970,16 @@ private fun PlayerPickerOverlay(
             }
         }
         items(players, key = { it.id }) { p ->
+            val tag = tagFor(p)
             Chip(
                 onClick = { onPick(p) },
                 modifier = Modifier.fillMaxWidth(),
                 colors = ChipDefaults.secondaryChipColors(backgroundColor = CardBg),
                 label = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         if (p.numero.isNotEmpty()) {
                             Box(
                                 modifier = Modifier.size(22.dp).clip(CircleShape).background(UsdfGold),
@@ -788,7 +989,23 @@ private fun PlayerPickerOverlay(
                             }
                             Spacer(Modifier.width(8.dp))
                         }
-                        Text(p.nom, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            p.nom,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (tag != null) {
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                tag,
+                                color = if (tag == "GB" || tag == "ACTUEL") UsdfGold else Muted,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             )
@@ -802,8 +1019,10 @@ private fun PlayerPickerOverlay(
 @Composable
 private fun rememberVoiceLauncher(
     context: Context,
+    prompt: String,
     onResult: (String) -> Unit
 ): () -> Unit {
+    val curPrompt by rememberUpdatedState(prompt)
     val speechLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { res ->
@@ -816,7 +1035,7 @@ private fun rememberVoiceLauncher(
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Ex: But Paul passe Maxime")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, curPrompt)
         }
         runCatching { speechLauncher.launch(intent) }
     }
