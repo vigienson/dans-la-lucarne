@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Anneau or raffiné façon FUT 5V5 (dans la zone sûre du masque rond Wear OS) -->
+    <path
+        android:fillColor="#162E52"
+        android:strokeColor="#E5D52B"
+        android:strokeWidth="2.8"
+        android:pathData="M54,22a32,32 0,1 0,0.01 0z" />
+    <!-- Cage de but blanche -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M34,66 L34,43 L74,43 L74,66" />
+    <!-- Filet subtil -->
+    <path
+        android:strokeColor="#55FFFFFF"
+        android:strokeWidth="1.2"
+        android:pathData="M44,43 L44,64 M54,43 L54,64 M64,43 L64,64 M34,51 L74,51 M34,58 L74,58" />
+    <!-- Ballon vert dans la lucarne droite -->
+    <path
+        android:fillColor="#4CD08A"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.2"
+        android:pathData="M65,49a7.5,7.5 0,1 0,0.01 0z" />
+</vector>

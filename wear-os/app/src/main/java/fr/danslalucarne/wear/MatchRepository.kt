@@ -266,8 +266,10 @@ class MatchRepository(context: Context) {
                     goals = sr.snapshot.goals + _state.value.snapshot.goals.filterValues { it.match == DEMO_MATCH_ID }
                 )
             } else sr.snapshot
+            if (sr.role.isNotEmpty()) store.userRole = sr.role
             _state.value = _state.value.copy(
                 snapshot = mergedSnap,
+                role = sr.role.ifEmpty { _state.value.role },
                 syncing = false,
                 pendingOps = remain.length(),
                 error = sr.errors.firstOrNull()

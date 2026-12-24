@@ -11,7 +11,7 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 data class PingResult(val role: String, val nom: String, val serverTime: Long)
-data class SyncResult(val errors: List<String>, val snapshot: AppSnapshot)
+data class SyncResult(val errors: List<String>, val snapshot: AppSnapshot, val role: String = "")
 
 class ApiClient(private val apiUrl: String) {
     private val client = OkHttpClient.Builder()
@@ -60,14 +60,15 @@ class ApiClient(private val apiUrl: String) {
         val args = JSONArray().put(code).put(ops)
         val r = post("sync", dev, args)
         val errs = mutableListOf<String>()
-        r.optJSONArray("res")?.let { arr ->
+        r.optJSONArray("results")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val e = arr.optString(i, "")
                 if (e.isNotEmpty()) errs += e
             }
         }
-        val db = r.optJSONObject("db") ?: JSONObject()
-        return SyncResult(errs, parseSnapshot(db))
+        val tables = r.optJSONObject("tables") ?: JSONObject()
+        val role = r.optJSONObject("moi")?.optString("role", "").orEmpty()
+        return SyncResult(errs, parseSnapshot(tables), role)
     }
 
     private fun parseSnapshot(db: JSONObject): AppSnapshot {
