@@ -792,6 +792,26 @@ textarea.inp{font-family:inherit;font-size:15px;line-height:1.4}
 .ad-pill.ok{background:rgba(76,208,138,.16);color:var(--win);border-color:rgba(76,208,138,.4)}
 .ad-pill.warn{background:rgba(255,196,107,.14);color:#FFC46B;border-color:rgba(255,196,107,.35)}
 :root[data-theme="light"] .ad-pill.warn{background:#FFF4DC;color:#9A5B00;border-color:#E5B75B}
+/* V6.2 : progression individuelle */
+.prog-chart{display:flex;align-items:flex-end;justify-content:space-around;gap:8px;padding-top:8px}
+.prog-col{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px}
+.prog-pair{display:flex;align-items:flex-end;justify-content:center;gap:5px;height:112px;width:100%}
+.prog-bar-wrap{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
+.prog-val{font-family:var(--cd);font-size:13.5px;font-weight:800;line-height:1.1;margin-bottom:3px;color:var(--tx)}
+.prog-bar{width:18px;border-radius:6px 6px 2px 2px;min-height:4px}
+.prog-bar.wide{width:28px}
+.prog-bar.b{background:var(--win)}.prog-bar.pd{background:#38BDF8}.prog-bar.rat{background:var(--c2)}.prog-bar.mn{background:#A78BFA}
+:root[data-theme="light"] .prog-bar.rat{background:var(--c1)}
+.prog-mo{font-size:12px;font-weight:800;color:var(--tx)}
+.prog-mj{font-size:10.5px;color:var(--mu);font-weight:600}
+.pos-row{display:flex;flex-direction:column;gap:4px}
+.pos-top{display:flex;justify-content:space-between;align-items:center;font-size:13px}
+.pos-track{height:10px;border-radius:999px;background:var(--s1);border:1px solid var(--line);overflow:hidden}
+.pos-fill{height:100%;border-radius:999px}
+.pos-fill.ATT{background:var(--win)}.pos-fill.MIL{background:var(--c2)}.pos-fill.DEF{background:#F59E0B}.pos-fill.GB{background:#38BDF8}
+:root[data-theme="light"] .pos-fill.MIL{background:var(--c1)}
+.time-stack{display:flex;height:14px;border-radius:999px;overflow:hidden;background:var(--s1);border:1px solid var(--line)}
+.time-stack i.f{background:var(--win)}.time-stack i.g{background:#38BDF8}.time-stack i.b{background:var(--mu);opacity:.4}
 </style>
 </head>
 <body class="notabs">

@@ -123,15 +123,114 @@ SCREENS.fiche = p => {
       '<button type="button" class="btn2" data-a="editPlayer">' + ICON.edit + 'Modifier prénom, numéro ou poste</button>' +
       '<p class="mu" style="text-align:center">Les modifications s\'appliquent tout de suite sur la carte de ton enfant.</p>';
   } else if (isParent() && kids.length < 2) h += '<button type="button" class="chip" style="align-self:center" data-a="kidAdd">C\'est mon fils</button>';
-  h += '<div class="seg" role="tablist"><button type="button" class="' + (t === 'res' ? 'on' : '') + '" data-a="fTab" data-t="res">Résumé</button><button type="button" class="' + (t === 'det' ? 'on' : '') + '" data-a="fTab" data-t="det">Par type et saison</button></div>';
+  h += '<div class="seg" role="tablist"><button type="button" class="' + (t === 'res' ? 'on' : '') + '" data-a="fTab" data-t="res">Résumé</button><button type="button" class="' + (t === 'prog' ? 'on' : '') + '" data-a="fTab" data-t="prog">📈 Progression</button><button type="button" class="' + (t === 'det' ? 'on' : '') + '" data-a="fTab" data-t="det">Détail</button></div>';
   h += '<div class="scroll-x">' + seasons().map(x => '<button type="button" class="chip' + (x.id === sid ? ' on' : '') + '" data-a="fSeason" data-id="' + x.id + '">' + esc(x.libelle) + '</button>').join('') + '<button type="button" class="chip' + (sid === '*' ? ' on' : '') + '" data-a="fSeason" data-id="*">Carrière</button></div>';
-  h += t === 'res' ? resumeStats(pl.id, sid) : detailStats(pl.id, sid);
+  h += t === 'res' ? resumeStats(pl.id, sid) : t === 'prog' ? playerProgressionHtml(pl.id, sid) : detailStats(pl.id, sid);
   if (mine) h += '<button type="button" class="chip" style="align-self:center;margin-top:8px" data-a="kidDel">Ce n\'est pas mon fils</button>';
   h += '</div>';
   return { html: h };
 };
 const tl = (v, l, st) => '<div class="tile"><b' + (st ? ' style="' + st + '"' : '') + '>' + v + '</b><span>' + l + '</span></div>';
 ACT.fTab = (el, d) => { cur().p.t = d.t; render(); };
+let PROG_METRIC = 'bpd';
+ACT.progMetric = (el, d) => { PROG_METRIC = ['bpd', 'ratio', 'min'].includes(d.k) ? d.k : 'bpd'; render(); };
+function playerProgressionHtml(pid, sid) {
+  const P = playerProgression(pid, sid);
+  if (!P.mj) return '<div class="empty">Aucun match joué sur cette période.</div>';
+  const ratioTxt = P.ratio.toFixed(2).replace('.', ',');
+  let h = '<button type="button" class="btn wa" style="min-height:46px" data-a="sharePlayerProg" data-pid="' + esc(pid) + '" data-sid="' + esc(sid) + '">Partage via WhatsApp</button>';
+  /* 4 KPIs */
+  h += '<div class="card" style="gap:10px"><div class="lbl-row"><p class="lbl" style="margin:0">📊 Bilan de ' + esc(pname(pid)) + '</p><span class="mu" style="font-size:12px">' + plural(P.mj, 'match', 'matchs') + '</span></div>' +
+    '<div class="st-grid">' +
+    '<div class="st-kpi"><b>' + P.mj + '</b><span>Matchs joués</span></div>' +
+    '<div class="st-kpi gold"><b>' + P.totalMin + '\'</b><span>Temps sur le terrain</span></div>' +
+    '<div class="st-kpi"><b style="display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:23px">' +
+      '<span style="display:inline-flex;align-items:center;gap:3px;color:var(--win)">' + IC_BALL.replace('class="icx"', 'class="icx" style="width:20px;height:20px"') + P.b + '</span>' +
+      '<span style="color:var(--mu);font-size:15px">·</span>' +
+      '<span style="display:inline-flex;align-items:center;gap:3px;color:#38BDF8">' + IC_BOOT.replace('class="icx"', 'class="icx" style="width:20px;height:20px"') + P.pd + '</span>' +
+    '</b><span>' + P.ga + ' G/A au total</span></div>' +
+    '<div class="st-kpi win"><b>' + ratioTxt + '</b><span>G/A par match</span></div>' +
+    '</div></div>';
+
+  /* Évolution mois par mois */
+  if (P.months.length) {
+    const m = PROG_METRIC;
+    const maxV = m === 'bpd' ? Math.max(1, ...P.months.map(x => Math.max(x.b, x.pd)))
+      : m === 'ratio' ? Math.max(0.5, ...P.months.map(x => x.ratio))
+      : Math.max(1, ...P.months.map(x => x.min));
+    const sub = m === 'bpd' ? 'Buts (vert) · Passes D (bleu)' : m === 'ratio' ? 'G/A (buts + passes D) par match' : 'Minutes jouées chaque mois';
+    h += '<div class="card" style="gap:10px"><div class="lbl-row"><p class="lbl" style="margin:0">📈 Évolution mois par mois</p></div>' +
+      '<div class="seg" style="padding:3px">' +
+      [['bpd', 'Buts / PD'], ['ratio', 'G/A / match'], ['min', 'Minutes']].map(([k, l]) =>
+        '<button type="button" class="' + (m === k ? 'on' : '') + '" data-a="progMetric" data-k="' + k + '" style="min-height:36px;font-size:13px">' + l + '</button>'
+      ).join('') + '</div>' +
+      '<p class="mu" style="text-align:center;font-size:12px">' + sub + '</p>' +
+      '<div class="prog-chart">' + P.months.map(mo => {
+        if (m === 'bpd') {
+          const hb = Math.max(4, Math.round(mo.b / maxV * 88)), hp = Math.max(4, Math.round(mo.pd / maxV * 88));
+          return '<div class="prog-col"><div class="prog-pair">' +
+            '<div class="prog-bar-wrap"><span class="prog-val" style="color:var(--win)">' + mo.b + '</span><i class="prog-bar b" style="height:' + hb + 'px"></i></div>' +
+            '<div class="prog-bar-wrap"><span class="prog-val" style="color:#38BDF8">' + mo.pd + '</span><i class="prog-bar pd" style="height:' + hp + 'px"></i></div>' +
+            '</div><span class="prog-mo">' + esc(mo.lbl) + '</span><span class="prog-mj">' + mo.mj + ' MJ</span></div>';
+        }
+        const val = m === 'ratio' ? mo.ratio : mo.min;
+        const hBar = Math.max(6, Math.round(val / maxV * 88));
+        const lbl = m === 'ratio' ? val.toFixed(2).replace('.', ',') : (val + '\'');
+        return '<div class="prog-col"><div class="prog-pair">' +
+          '<div class="prog-bar-wrap"><span class="prog-val">' + lbl + '</span><i class="prog-bar wide ' + (m === 'ratio' ? 'rat' : 'mn') + '" style="height:' + hBar + 'px"></i></div>' +
+          '</div><span class="prog-mo">' + esc(mo.lbl) + '</span><span class="prog-mj">' + mo.mj + ' MJ</span></div>';
+      }).join('') + '</div></div>';
+  }
+
+  /* Postes explorés (%) */
+  if (P.posList.length) {
+    h += '<div class="card" style="gap:9px"><div class="lbl-row"><p class="lbl" style="margin:0">🧩 Postes explorés</p><span class="mu" style="font-size:12px">' + plural(P.posList.length, 'poste', 'postes') + '</span></div>' +
+      P.posList.map(po => '<div class="pos-row"><div class="pos-top"><b>' + esc(po.lbl) + '</b><span class="mu">' + po.min + '\' · <b style="color:var(--tx)">' + po.pct + '%</b></span></div>' +
+        '<div class="pos-track"><div class="pos-fill ' + po.key + '" style="width:' + po.pct + '%"></div></div></div>').join('') +
+      '</div>';
+  }
+
+  /* Temps de jeu cumulé */
+  const maxT = Math.max(1, P.field + P.gk + P.bench);
+  const fP = Math.round(P.field / maxT * 100), gP = Math.round(P.gk / maxT * 100), bP = Math.max(0, 100 - fP - gP);
+  h += '<div class="card" style="gap:9px"><p class="lbl" style="margin:0">⏱️ Temps de jeu cumulé</p>' +
+    '<div class="time-stack"><i class="f" style="width:' + fP + '%"></i><i class="g" style="width:' + gP + '%"></i><i class="b" style="width:' + bP + '%"></i></div>' +
+    '<div class="row" style="flex-wrap:wrap;gap:12px;font-size:13px">' +
+    '<span><b style="color:var(--win)">●</b> Champ : <b>' + P.field + '\'</b></span>' +
+    '<span><b style="color:#38BDF8">●</b> Gardien : <b>' + P.gk + '\'</b></span>' +
+    (P.bench ? '<span><b style="color:var(--mu)">●</b> Banc : <b>' + P.bench + '\'</b></span>' : '') +
+    '</div>' +
+    (P.note ? '<div class="st-tip">✨ ' + esc(P.note) + '</div>' : '') +
+    '</div>';
+  return h;
+}
+ACT.sharePlayerProg = async (el, d) => {
+  const pid = (d && d.pid) || cur().p.pid, sid = (d && d.sid) || cur().p.sid || reg('saison');
+  const pl = player(pid); if (!pl) return;
+  const P = playerProgression(pid, sid); if (!P.mj) return toast('Aucun match à partager.');
+  const S = (sid !== '*' && DB.Saisons[sid]) || curSeason() || {};
+  const scope = sid === '*' ? 'Carrière' : ('Saison ' + (S.libelle || ''));
+  let logo = null; try { if (S.logo && imgData(S.logo)) logo = await loadImage(imgData(S.logo)); } catch (e) {}
+  let card = null;
+  try {
+    const cd = cardData(pid, true);
+    card = document.createElement('canvas');
+    PFT_CARDS.drawCard(card, cd, 1.4);
+  } catch (e) { card = null; }
+  const cv = document.createElement('canvas');
+  DLL_RECAP.drawPlayerProg(cv, {
+    club: { name: S.club || '', cat: S.categorie || '', c1: S.couleur1 || '#1E3F73', c2: S.couleur2 || '#F5C542', logo },
+    scopeBadge: scope,
+    name: pl.nom, numero: pl.numero || '', poste: posteLbl(pl.poste),
+    card, P,
+    appIcon: APP_ICON.complete && APP_ICON.naturalWidth ? APP_ICON : null
+  });
+  const txt = '📈 Progression de ' + pl.nom + ' (' + scope + ')\n' +
+    P.mj + ' matchs · ' + P.totalMin + '\' sur le terrain\n' +
+    '⚽ ' + P.b + ' · 👟 ' + P.pd + ' (' + P.ga + ' G/A · ' + P.ratio.toFixed(2).replace('.', ',') + '/m)\n' +
+    '— ' + [S.club, S.categorie].filter(Boolean).join(' ');
+  shareCanvas(cv, 'progression-' + String(pl.nom || 'joueur').replace(/[^a-z0-9]+/gi, '-').toLowerCase(), txt, 'Progression de ' + pl.nom);
+};
 ACT.fSeason = (el, d) => { cur().p.sid = d.id; render(); };
 ACT.setCarte = (el, d) => { commit([put('Joueurs', { id: cur().p.pid, carte: d.k })]); render(); };
 /* petites icônes du tableau de bord */

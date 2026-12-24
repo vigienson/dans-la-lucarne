@@ -1281,5 +1281,125 @@
     return canvas;
   }
 
-  window.DLL_RECAP = { drawRecap, drawCompo, drawFiche, drawTeamStats, pick, W, H };
+  /* V6.2 : image WhatsApp individuelle « Progression de [Prénom] » (1080 × 1920) */
+  function drawPlayerProg(canvas, D) {
+    const P = D.P || { mj: 0, b: 0, pd: 0, ga: 0, ratio: 0, field: 0, gk: 0, bench: 0, totalMin: 0, months: [], posList: [], note: '' };
+    canvas.width = W; canvas.height = H;
+    const x = canvas.getContext('2d');
+    const c1 = (D.club && D.club.c1) || '#1E3F73';
+    const c2 = (D.club && D.club.c2) || '#F5C542';
+    futBackground(x, D, 'win');
+    topBar(x, D, String(D.scopeBadge || 'SAISON').toUpperCase());
+
+    /* En-tête joueur + carte FUT */
+    if (D.card && D.card.width) {
+      x.save(); x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = 32; x.shadowOffsetY = 14;
+      x.drawImage(D.card, 56, 152, 310, Math.round(310 * 534 / 380)); x.restore();
+    }
+    x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+    x.fillStyle = '#F5C542'; x.font = 'italic 900 28px ' + F9;
+    x.fillText('📈 PROGRESSION INDIVIDUELLE', 404, 214);
+    x.fillStyle = '#FFFFFF'; fit(x, String(D.name || '').toUpperCase(), 620, 96, '900', F9, true);
+    x.fillText(String(D.name || '').toUpperCase(), 404, 304);
+    x.fillStyle = '#F5C542'; x.font = '800 34px ' + FS;
+    x.fillText([D.numero ? 'N°' + D.numero : '', D.poste].filter(Boolean).join(' · ').toUpperCase(), 404, 356);
+
+    /* 4 KPIs à droite de la carte */
+    const kpiData = [
+      [String(P.mj), 'matchs joués', '#FFFFFF'],
+      [P.totalMin + '\'', 'sur le terrain', '#F5C542'],
+      [P.b + ' B · ' + P.pd + ' PD', P.ga + ' G/A total', '#4CD08A'],
+      [P.ratio.toFixed(2).replace('.', ','), 'G/A / match', '#6FB3FF']
+    ];
+    kpiData.forEach((it, i) => {
+      const col = i % 2, row = Math.floor(i / 2);
+      const bx = 404 + col * 318, by = 392 + row * 102, bw = 300, bh = 88;
+      panel(x, bx, by, bw, bh, 18, 'rgba(255,255,255,.14)');
+      x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillStyle = it[2]; x.font = '900 40px ' + F9; x.fillText(it[0], bx + bw / 2, by + 35);
+      x.fillStyle = '#9EB3D4'; x.font = '600 19px ' + FB; x.fillText(it[1], bx + bw / 2, by + 68);
+    });
+
+    /* Évolution mois par mois (barres Buts vert / Passes D bleu) */
+    let y = 636;
+    const ms = P.months || [];
+    panel(x, PAD, y, CW, 420, 28, 'rgba(245,197,66,.28)');
+    x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = '#F5C542'; x.font = 'italic 900 30px ' + F9;
+    x.fillText('📈 ÉVOLUTION MOIS PAR MOIS', PAD + 28, y + 40);
+    x.textAlign = 'right'; x.font = '700 22px ' + FB;
+    x.fillStyle = '#38BDF8'; x.fillText('● Passes D', PAD + CW - 28, y + 40);
+    const wPd = x.measureText('● Passes D').width;
+    x.fillStyle = '#4CD08A'; x.fillText('● Buts', PAD + CW - 28 - wPd - 24, y + 40);
+    if (ms.length) {
+      const maxV = Math.max(1, ...ms.map(m => Math.max(m.b, m.pd)));
+      const colW = (CW - 80) / ms.length, baseY = y + 322, maxH = 196;
+      ms.forEach((m, i) => {
+        const cx = PAD + 40 + colW * (i + .5);
+        const hb = Math.max(8, Math.round(m.b / maxV * maxH));
+        const hp = Math.max(8, Math.round(m.pd / maxV * maxH));
+        x.fillStyle = '#4CD08A'; rr(x, cx - 36, baseY - hb, 30, hb, 9); x.fill();
+        x.fillStyle = '#38BDF8'; rr(x, cx + 6, baseY - hp, 30, hp, 9); x.fill();
+        x.textAlign = 'center'; x.textBaseline = 'bottom'; x.font = '900 30px ' + F9;
+        x.fillStyle = '#4CD08A'; x.fillText(String(m.b), cx - 21, baseY - hb - 8);
+        x.fillStyle = '#38BDF8'; x.fillText(String(m.pd), cx + 21, baseY - hp - 8);
+        x.textBaseline = 'top'; x.fillStyle = '#FFFFFF'; x.font = '800 26px ' + FS;
+        x.fillText(m.lbl, cx, baseY + 12);
+        x.fillStyle = '#9EB3D4'; x.font = '600 20px ' + FB;
+        x.fillText(m.mj + ' MJ · ' + m.min + '\'', cx, baseY + 46);
+      });
+    }
+    y += 450;
+
+    /* Postes explorés */
+    const pos = P.posList || [];
+    const posH = Math.max(220, 88 + pos.length * 76);
+    const POS_COL = { ATT: '#4CD08A', MIL: '#F5C542', DEF: '#F59E0B', GB: '#38BDF8' };
+    panel(x, PAD, y, CW, posH, 28, 'rgba(255,255,255,.14)');
+    x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = '#F5C542'; x.font = 'italic 900 30px ' + F9;
+    x.fillText('🧩 POSTES EXPLORÉS', PAD + 28, y + 40);
+    x.textAlign = 'right'; x.fillStyle = '#9EB3D4'; x.font = '600 22px ' + FB;
+    x.fillText(pos.length + ' poste' + (pos.length > 1 ? 's' : ''), PAD + CW - 28, y + 40);
+    pos.forEach((po, i) => {
+      const py = y + 86 + i * 76;
+      x.textAlign = 'left'; x.textBaseline = 'alphabetic'; x.fillStyle = '#FFFFFF'; x.font = '800 27px ' + FS;
+      x.fillText(po.lbl, PAD + 30, py + 20);
+      x.textAlign = 'right'; x.fillStyle = '#C8D8F2'; x.font = '700 24px ' + FB;
+      x.fillText(po.min + '\'  ·  ' + po.pct + '%', PAD + CW - 30, py + 20);
+      x.fillStyle = 'rgba(13,26,54,.8)'; rr(x, PAD + 30, py + 32, CW - 60, 22, 11); x.fill();
+      const fw = Math.max(16, Math.round((CW - 60) * po.pct / 100));
+      x.fillStyle = POS_COL[po.key] || c2; rr(x, PAD + 30, py + 32, fw, 22, 11); x.fill();
+    });
+    y += posH + 30;
+
+    /* Temps de jeu cumulé + note positive */
+    const th = 260;
+    panel(x, PAD, y, CW, th, 28, 'rgba(255,255,255,.14)');
+    x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = '#F5C542'; x.font = 'italic 900 30px ' + F9;
+    x.fillText('⏱️ TEMPS DE JEU CUMULÉ', PAD + 28, y + 40);
+    const maxT = Math.max(1, P.field + P.gk + P.bench);
+    const fW = Math.round((CW - 60) * P.field / maxT);
+    const gW = Math.round((CW - 60) * P.gk / maxT);
+    const bW = Math.max(0, (CW - 60) - fW - gW);
+    x.save(); rr(x, PAD + 30, y + 78, CW - 60, 32, 16); x.clip();
+    x.fillStyle = '#4CD08A'; x.fillRect(PAD + 30, y + 78, fW, 32);
+    x.fillStyle = '#38BDF8'; x.fillRect(PAD + 30 + fW, y + 78, gW, 32);
+    x.fillStyle = 'rgba(148,163,184,.5)'; x.fillRect(PAD + 30 + fW + gW, y + 78, bW, 32);
+    x.restore();
+    x.textAlign = 'left'; x.textBaseline = 'middle'; x.font = '700 25px ' + FB;
+    x.fillStyle = '#4CD08A'; x.fillText('● Champ : ' + P.field + '\'', PAD + 30, y + 144);
+    x.fillStyle = '#38BDF8'; x.fillText('● Gardien : ' + P.gk + '\'', PAD + 300, y + 144);
+    if (P.bench) { x.fillStyle = '#9EB3D4'; x.fillText('● Banc : ' + P.bench + '\'', PAD + 570, y + 144); }
+    if (P.note) {
+      x.fillStyle = 'rgba(245,197,66,.12)'; rr(x, PAD + 28, y + 182, CW - 56, 56, 16); x.fill();
+      x.lineWidth = 1.4; x.strokeStyle = 'rgba(245,197,66,.35)'; x.stroke();
+      x.textAlign = 'center'; x.fillStyle = '#F7E7B8';
+      fit(x, '✨ ' + P.note, CW - 92, 23, '600', FB);
+      x.fillText('✨ ' + P.note, W / 2, y + 211);
+    }
+
+    footer(x, D);
+    return canvas;
+  }
+
+  window.DLL_RECAP = { drawRecap, drawCompo, drawFiche, drawTeamStats, drawPlayerProg, pick, W, H };
 })();

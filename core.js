@@ -1,6 +1,6 @@
 /* Dans la Lucarne : données, synchronisation avec le Google Sheet, outils communs */
 'use strict';
-const VERSION_APP = '6.1.1';
+const VERSION_APP = '6.2';
 const API_URL = ((window.PFT_CONFIG || {}).apiUrl || '').trim();
 const TABLES = ['Reglages', 'Saisons', 'Joueurs', 'Rencontres', 'Matchs', 'Buts', 'Images', 'Parents', 'Propositions'];
 
@@ -68,7 +68,7 @@ const isCoach = () => userRole() === 'coach';
 const isAdmin = () => userRole() === 'admin';
 const canManage = () => isAdmin() || isCoach();
 /* actions permises en consultation parent (les autres sont cachées et bloquées ; le script refuse aussi) */
-const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'listFilter', 'listSeason', 'advCat', 'advSort', 'advToggle', 'openAdv', 'mTab', 'openEvent', 'openMatch', 'openLiveScore', 'lsTab', 'lsRefresh', 'lsSound', 'lsWake', 'lsReplay', 'lsAudioUnlock', 'palSeason', 'palSort', 'palTSeason', 'palCat', 'palTab', 'stCat', 'shareTeamStats', 'palBView', 'palBPick', 'palBInfo', 'palBStep', 'palBList', 'shareImg', 'shareTxt', 'shareCompo', 'shareFiche', 'recapRedac', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'medOpen', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'propEdit', 'editPlayer', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut', 'themeToggle', 'seasonOptOut', 'seasonBarClose', 'seasonBarGo', 'cView', 'sqView', 'sqPoste', 'playMatchHl', 'playEventHl', 'redacOpen', 'redacShare', 'pushEnable', 'pushDisable', 'pushTest', 'pushDismiss', 'pushGuide', 'pushXiaomi']);
+const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'progMetric', 'sharePlayerProg', 'listFilter', 'listSeason', 'advCat', 'advSort', 'advToggle', 'openAdv', 'mTab', 'openEvent', 'openMatch', 'openLiveScore', 'lsTab', 'lsRefresh', 'lsSound', 'lsWake', 'lsReplay', 'lsAudioUnlock', 'palSeason', 'palSort', 'palTSeason', 'palCat', 'palTab', 'stCat', 'shareTeamStats', 'palBView', 'palBPick', 'palBInfo', 'palBStep', 'palBList', 'shareImg', 'shareTxt', 'shareCompo', 'shareFiche', 'recapRedac', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'medOpen', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'propEdit', 'editPlayer', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut', 'themeToggle', 'seasonOptOut', 'seasonBarClose', 'seasonBarGo', 'cView', 'sqView', 'sqPoste', 'playMatchHl', 'playEventHl', 'redacOpen', 'redacShare', 'pushEnable', 'pushDisable', 'pushTest', 'pushDismiss', 'pushGuide', 'pushXiaomi']);
 const RO_SCREENS = new Set(['home', 'list', 'event', 'match', 'live', 'livescore', 'squad', 'fiche', 'palmares', 'settings', 'welcome', 'acces']);
 /* écrans et actions réservés exclusivement à l'administrateur (refusés au Coach comme au Parent) */
 const ADMIN_ONLY_SCREENS = new Set(['setup', 'endSeason', 'parents', 'props', 'themes']);
@@ -1139,6 +1139,71 @@ function teamAnalytics(sid, catFilter) {
   const catOrder = matchCatOptions(sid).concat(['NONE']);
   const cats = Object.values(byCat).sort((a, b) => (catOrder.indexOf(a.key) < 0 ? 99 : catOrder.indexOf(a.key)) - (catOrder.indexOf(b.key) < 0 ? 99 : catOrder.indexOf(b.key)));
   return { tot, dom, ext, cats, months, timing, duos, totalPd, streaks: { curW, curU, maxW, maxU, bestWin, worstLoss } };
+}
+
+/* ---------- V6.2 : progression individuelle par enfant (courbe mensuelle, postes %, temps de jeu cumulé) ---------- */
+function playerProgression(pid, sid) {
+  return memo('pprog|' + sid + '|' + pid, () => {
+    const evs = sid === '*' ? rows('Rencontres').filter(e => DB.Saisons[e.saison] && TYPE_LBL[e.type]) : eventsOf(sid);
+    const mMap = {}, posMin = {};
+    let mj = 0, b = 0, pd = 0, field = 0, gk = 0, bench = 0;
+    evs.forEach(e => matchesOf(e.id).filter(isDone).forEach(m => {
+      const c = m.compo || {}, hist = compoHistOf(m);
+      const inList = (c.joueurs || []).includes(pid);
+      const inHist = hist.some(h => Object.values(h.places || {}).includes(pid));
+      if (!inList && !inHist) return;
+      mj++;
+      const mk = String(e.date || '').slice(0, 7);
+      if (mk && mk.length === 7) {
+        if (!mMap[mk]) {
+          const dt = new Date(mk + '-15T12:00:00');
+          const lbl = isNaN(dt) ? mk : dt.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '');
+          mMap[mk] = { key: mk, lbl: lbl.charAt(0).toUpperCase() + lbl.slice(1), mj: 0, b: 0, pd: 0, ga: 0, min: 0 };
+        }
+        mMap[mk].mj++;
+      }
+      const dur = matchDurationMin(m), fmt = String(m.format || e.format || '5');
+      for (let i = 0; i < hist.length; i++) {
+        const t0 = num(hist[i].min);
+        const t1 = i + 1 < hist.length ? Math.max(t0, num(hist[i + 1].min)) : Math.max(t0, dur);
+        const dt = Math.max(0, t1 - t0);
+        const slots = formSlotsOf(fmt, hist[i].formation || c.formation);
+        const pl = hist[i].places || {};
+        let found = '';
+        Object.keys(pl).forEach(sk => { if (pl[sk] === pid && !found) found = slots[+sk] || (String(sk) === '0' ? 'GB' : 'MIL'); });
+        if (found) {
+          posMin[found] = (posMin[found] || 0) + dt;
+          if (mk && mMap[mk]) mMap[mk].min += dt;
+          if (found === 'GB') gk += dt; else field += dt;
+        } else {
+          bench += dt;
+        }
+      }
+      goalsOf(m.id).forEach(g => {
+        if (g.camp !== 'nous') return;
+        if (g.buteur === pid && !g.special) { b++; if (mk && mMap[mk]) mMap[mk].b++; }
+        if (g.passeur === pid) { pd++; if (mk && mMap[mk]) mMap[mk].pd++; }
+      });
+    }));
+    const totalMin = field + gk;
+    const months = Object.keys(mMap).sort().map(k => {
+      const o = mMap[k];
+      o.ga = o.b + o.pd;
+      o.ratio = o.mj ? o.ga / o.mj : 0;
+      return o;
+    });
+    const posOrder = ['ATT', 'MIL', 'DEF', 'GB'];
+    const posList = Object.keys(posMin).map(k => ({
+      key: k, lbl: posteLbl(k), min: posMin[k], pct: totalMin ? Math.round(posMin[k] / totalMin * 100) : 0
+    })).sort((a, b) => (b.min - a.min) || (posOrder.indexOf(a.key) - posOrder.indexOf(b.key)));
+    const ga = b + pd, ratio = mj ? ga / mj : 0;
+    const name = pname(pid);
+    const note = !mj ? ''
+      : posList.length >= 3 ? 'Super polyvalence ! ' + name + ' a déjà découvert ' + posList.length + ' postes cette saison.'
+      : gk > field && gk > 0 ? 'Pilier dans les cages avec ' + gk + '\' au goal' + (field > 0 ? ', et déjà ' + field + '\' dans le champ !' : ' !')
+      : 'Très belle régularité : ' + plural(mj, 'match', 'matchs') + ' et ' + totalMin + '\' sur le terrain !';
+    return { mj, b, pd, ga, ratio, field, gk, bench, totalMin, months, posList, note };
+  });
 }
 function gkStats(sid, pid) {
   return memo('gks|' + sid + '|' + pid, () => {
