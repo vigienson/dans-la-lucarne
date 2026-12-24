@@ -632,6 +632,7 @@ function tabNormalize(tab, fallbackN) {
   const tirs = Array.isArray(tab.tirs) ? tab.tirs.filter(x => x && (x.camp === 'nous' || x.camp === 'eux')).map(x => ({
     camp: x.camp,
     tireur: x.tireur || '',
+    gardien: x.gardien || '',
     ok: !!x.ok,
     r: num(x.r) || 1
   })) : [];
@@ -694,7 +695,7 @@ function tabSummaryHtml(m) {
   return h;
 }
 function penaltyStats(sid, catFilter) {
-  const res = { matches: 0, gagnes: 0, perdus: 0, tirs: 0, marques: 0, rates: 0, pct: 0, joueurs: {} };
+  const res = { matches: 0, gagnes: 0, perdus: 0, tirs: 0, marques: 0, rates: 0, pct: 0, joueurs: {}, gardiens: {}, subis: 0, arrets: 0 };
   const all = sid === '*' ? Object.values(DB.Saisons).flatMap(s => eventsOf(s.id)) : eventsOf(sid || reg('saison'));
   all.forEach(e => {
     if (!e || !TYPE_LBL[e.type]) return;
@@ -709,27 +710,48 @@ function penaltyStats(sid, catFilter) {
       res.matches++;
       if (T.nous > T.eux) res.gagnes++;
       else if (T.nous < T.eux) res.perdus++;
-      T.tirs.filter(x => x.camp === 'nous').forEach(x => {
-        res.tirs++;
-        if (x.ok) res.marques++; else res.rates++;
-        if (x.tireur) {
-          const j = res.joueurs[x.tireur] || (res.joueurs[x.tireur] = { id: x.tireur, tirs: 0, marques: 0, rates: 0 });
-          j.tirs++;
-          if (x.ok) j.marques++; else j.rates++;
+      T.tirs.forEach(x => {
+        if (x.camp === 'nous') {
+          res.tirs++;
+          if (x.ok) res.marques++; else res.rates++;
+          if (x.tireur) {
+            const j = res.joueurs[x.tireur] || (res.joueurs[x.tireur] = { id: x.tireur, tirs: 0, marques: 0, rates: 0 });
+            j.tirs++;
+            if (x.ok) j.marques++; else j.rates++;
+          }
+        } else {
+          res.subis++;
+          if (!x.ok) res.arrets++;
+          if (x.gardien) {
+            const g = res.gardiens[x.gardien] || (res.gardiens[x.gardien] = { id: x.gardien, subis: 0, arrets: 0, encaisses: 0 });
+            g.subis++;
+            if (!x.ok) g.arrets++; else g.encaisses++;
+          }
         }
       });
     });
   });
   res.pct = res.tirs ? Math.round(res.marques / res.tirs * 100) : 0;
+  res.pctArret = res.subis ? Math.round(res.arrets / res.subis * 100) : 0;
   res.list = Object.values(res.joueurs).map(j => ({ ...j, pct: j.tirs ? Math.round(j.marques / j.tirs * 100) : 0 }))
     .sort((a, b) => b.marques - a.marques || b.pct - a.pct || b.tirs - a.tirs);
+  res.gkList = Object.values(res.gardiens).map(g => ({ ...g, pct: g.subis ? Math.round(g.arrets / g.subis * 100) : 0 }))
+    .sort((a, b) => b.arrets - a.arrets || b.pct - a.pct || b.subis - a.subis);
   return res;
 }
 function playerPenStats(pid, sid) {
   const ps = penaltyStats(sid);
   const j = ps.joueurs[pid];
-  if (!j) return { tirs: 0, marques: 0, rates: 0, pct: 0 };
-  return { ...j, pct: j.tirs ? Math.round(j.marques / j.tirs * 100) : 0 };
+  const g = ps.gardiens[pid];
+  return {
+    tirs: j ? j.tirs : 0,
+    marques: j ? j.marques : 0,
+    rates: j ? j.rates : 0,
+    pct: j && j.tirs ? Math.round(j.marques / j.tirs * 100) : 0,
+    subis: g ? g.subis : 0,
+    arrets: g ? g.arrets : 0,
+    pctArret: g && g.subis ? Math.round(g.arrets / g.subis * 100) : 0
+  };
 }
 const RCLS = { V: 'win', N: 'draw', D: 'loss' };
 /* « 2V 1N 0D » : victoires en vert, nuls en blanc, défaites en rouge */

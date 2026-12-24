@@ -1591,6 +1591,7 @@ function tiedChoiceSheet(m) {
 
 /* ---------- V6.6 : Écran interactif « Tirs au but » (TAB) ---------- */
 let TAB_PICK = '';
+let TAB_GK = '';
 SCREENS.tab = p => {
   const m = DB.Matchs[p.mid]; if (!m) return SCREENS.home({});
   const e = DB.Rencontres[m.rencontre] || {}, S = curSeason() || {};
@@ -1652,8 +1653,15 @@ SCREENS.tab = p => {
           '<button type="button" class="btn" style="background:var(--loss);color:#fff" data-a="tabShot" data-camp="nous" data-ok="0">🧤 ARRÊT / RATÉ</button>' +
           '</div></div>';
       } else {
+        const defaultGk = (m.compo && m.compo.places && m.compo.places[0]) || '';
+        const gkSel = (TAB_GK && allSquad.some(x => x.id === TAB_GK)) ? TAB_GK : defaultGk;
         h += '<div class="card" style="gap:10px">' +
-          '<p class="lbl" style="margin:0">🎯 Tir #' + T.nextRound + ' · ' + esc(m.adversaire || 'Adversaire') + '</p>' +
+          '<div class="lbl-row"><p class="lbl" style="margin:0">🎯 Tir #' + T.nextRound + ' · ' + esc(m.adversaire || 'Adversaire') + '</p><span class="mu" style="font-size:12px">' + (gkSel ? '🧤 <b>' + esc(pname(gkSel)) + '</b>' : 'Gardien') + '</span></div>' +
+          '<div class="tab-shooters">' + allSquad.map(pl => {
+            const isSel = gkSel === pl.id;
+            return '<button type="button" class="tab-shooter' + (isSel ? ' on' : '') + '" data-a="tabPickGk" data-id="' + pl.id + '">' +
+              (pl.numero ? '<span class="num">' + esc(pl.numero) + '</span>' : '') + esc(pl.nom) + '</button>';
+          }).join('') + '</div>' +
           '<div class="row" style="gap:10px">' +
           '<button type="button" class="btn" style="background:var(--loss);color:#fff" data-a="tabShot" data-camp="eux" data-ok="1">⚽ BUT ADVERSE</button>' +
           '<button type="button" class="btn" style="background:var(--win);color:#fff" data-a="tabShot" data-camp="eux" data-ok="0">🧤 ARRÊTÉ !</button>' +
@@ -1702,6 +1710,7 @@ ACT.tabStart = () => {
 };
 ACT.tabCfg = () => { cur().p.cfg = true; render(); };
 ACT.tabPick = (el, d) => { TAB_PICK = TAB_PICK === d.id ? '' : d.id; render(); };
+ACT.tabPickGk = (el, d) => { TAB_GK = d.id; render(); };
 ACT.tabShot = (el, d) => {
   const m = DB.Matchs[cur().p.mid]; if (!m) return;
   const T = tabStatsOf(m.tab, tabDefaultN(m));
@@ -1710,12 +1719,14 @@ ACT.tabShot = (el, d) => {
   if (camp === 'nous' && !TAB_PICK && matchPlayers(m).length) {
     toast('Choisis d\'abord le tireur'); return;
   }
-  const shot = { camp, tireur: camp === 'nous' ? TAB_PICK : '', ok, r: T.nextRound };
+  const defaultGk = (m.compo && m.compo.places && m.compo.places[0]) || '';
+  const gkId = camp === 'eux' ? (TAB_GK || defaultGk) : '';
+  const shot = { camp, tireur: camp === 'nous' ? TAB_PICK : '', gardien: gkId, ok, r: T.nextRound };
   const tirs = [...T.tirs, shot];
   const nous = tirs.filter(x => x.camp === 'nous' && x.ok).length;
   const eux = tirs.filter(x => x.camp === 'eux' && x.ok).length;
   commit([put('Matchs', { id: m.id, tab: { nous, eux, n: T.n, first: T.first, tirs } })]);
-  TAB_PICK = '';
+  if (camp === 'nous') TAB_PICK = '';
   render();
 };
 ACT.tabUndo = () => {

@@ -446,15 +446,21 @@ function resumeStats(pid, sid, opts) {
         return '<button type="button" class="fpill ' + res + '" data-a="openMatch" data-id="' + r.m.id + '" title="vs ' + esc(r.m.adversaire || '?') + '"><span>' + res + '</span><span style="opacity:.85">' + sc.p + '-' + sc.c + '</span>' + (r.x.b ? '<span>⚽' + (r.x.b > 1 ? r.x.b : '') + '</span>' : '') + (r.x.pd ? '<span>👟' + (r.x.pd > 1 ? r.x.pd : '') + '</span>' : '') + '</button>';
       }).join('') + '</div></div>';
   }
-  /* V6.6 : encart Tirs au but (si le joueur en a tiré au moins 1) */
+  /* V6.6 : encart Tirs au but (tireur et/ou gardien) */
   const pen = playerPenStats(pid, sid);
-  if (pen.tirs > 0) {
-    h += '<div class="card" style="gap:8px"><div class="lbl-row"><p class="lbl" style="margin:0">🎯 Tirs au but</p><b style="color:var(--c2);font-size:13px">' + pen.pct + ' % réussite</b></div>' +
-      '<div class="sgrid" style="grid-template-columns:repeat(4,minmax(0,1fr))">' +
-      '<div class="si"><b style="font-size:22px">' + pen.tirs + '</b><span>tiré' + (pen.tirs > 1 ? 's' : '') + '</span></div>' +
-      '<div class="si"><b style="font-size:22px;color:var(--win)">' + pen.marques + '</b><span>marqué' + (pen.marques > 1 ? 's' : '') + '</span></div>' +
-      '<div class="si"><b style="font-size:22px;color:var(--loss)">' + pen.rates + '</b><span>raté' + (pen.rates > 1 ? 's' : '') + '</span></div>' +
-      '<div class="si"><b style="font-size:22px;color:var(--c2)">' + pen.pct + '%</b><span>conv.</span></div></div></div>';
+  if (pen.tirs > 0 || pen.subis > 0) {
+    h += '<div class="card" style="gap:8px"><div class="lbl-row"><p class="lbl" style="margin:0">🎯 Tirs au but</p>' + (pen.tirs > 0 ? '<b style="color:var(--c2);font-size:13px">' + pen.pct + ' % réussite</b>' : '<b style="color:var(--win);font-size:13px">' + pen.pctArret + ' % arrêtés</b>') + '</div>';
+    if (pen.tirs > 0) {
+      h += '<div class="sgrid" style="grid-template-columns:repeat(4,minmax(0,1fr))">' +
+        '<div class="si"><b style="font-size:22px">' + pen.tirs + '</b><span>tiré' + (pen.tirs > 1 ? 's' : '') + '</span></div>' +
+        '<div class="si"><b style="font-size:22px;color:var(--win)">' + pen.marques + '</b><span>marqué' + (pen.marques > 1 ? 's' : '') + '</span></div>' +
+        '<div class="si"><b style="font-size:22px;color:var(--loss)">' + pen.rates + '</b><span>raté' + (pen.rates > 1 ? 's' : '') + '</span></div>' +
+        '<div class="si"><b style="font-size:22px;color:var(--c2)">' + pen.pct + '%</b><span>conv.</span></div></div>';
+    }
+    if (pen.subis > 0) {
+      h += '<div class="st-cat-row" style="font-size:12.5px"><span>🧤 Aux cages (penaltys)</span><span><b class="win">' + pen.arrets + '</b>/' + pen.subis + ' arrêté' + (pen.arrets > 1 ? 's' : '') + ' (' + pen.pctArret + ' %)</span></div>';
+    }
+    h += '</div>';
   }
   /* V4.6 : encart Statistiques Gardien (si le joueur a gardé les cages au moins une fois) */
   const gk = gkStats(sid, pid);
@@ -811,6 +817,11 @@ function teamStatsHtml(sid) {
       if (PS.list.length) {
         h += '<div style="display:flex;flex-direction:column;gap:4px">' + PS.list.map(j =>
           '<div class="st-cat-row"><span style="flex:1"><b>' + esc(pname(j.id)) + '</b></span><span class="mu" style="font-size:12.5px"><b class="win">' + j.marques + '</b>/' + j.tirs + ' (' + j.pct + ' %)</span></div>'
+        ).join('') + '</div>';
+      }
+      if (PS.gkList && PS.gkList.length) {
+        h += '<div style="display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--line);padding-top:6px"><span class="mu" style="font-size:11.5px;font-weight:700">🧤 Arrêts gardiens (penaltys)</span>' + PS.gkList.map(g =>
+          '<div class="st-cat-row"><span style="flex:1"><b>' + esc(pname(g.id)) + '</b></span><span class="mu" style="font-size:12.5px"><b class="win">' + g.arrets + '</b>/' + g.subis + ' (' + g.pct + ' %)</span></div>'
         ).join('') + '</div>';
       }
     } else {
