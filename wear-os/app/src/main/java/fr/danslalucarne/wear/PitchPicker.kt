@@ -4,7 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -19,11 +19,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -49,10 +53,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.foundation.lazy.items
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
+import androidx.wear.compose.foundation.rotary.rotaryScrollable
 import androidx.wear.compose.material.Chip
 import androidx.wear.compose.material.ChipDefaults
 import androidx.wear.compose.material.CompactChip
@@ -81,10 +83,10 @@ object WatchFormations {
                 desc = "Losange · 1 déf., 2 mil., 1 att.",
                 slots = listOf(
                     PitchSlotDef("0", 50f, 74f, "GB"),
-                    PitchSlotDef("1", 50f, 58f, "DEF"),
-                    PitchSlotDef("2", 22f, 45f, "MIL G"),
-                    PitchSlotDef("3", 78f, 45f, "MIL D"),
-                    PitchSlotDef("4", 50f, 31f, "ATT")
+                    PitchSlotDef("1", 50f, 59f, "DEF"),
+                    PitchSlotDef("2", 22f, 46f, "MIL G"),
+                    PitchSlotDef("3", 78f, 46f, "MIL D"),
+                    PitchSlotDef("4", 50f, 33f, "ATT")
                 )
             ),
             FormationOption(
@@ -95,8 +97,8 @@ object WatchFormations {
                     PitchSlotDef("0", 50f, 74f, "GB"),
                     PitchSlotDef("1", 31f, 55f, "DEF G"),
                     PitchSlotDef("2", 69f, 55f, "DEF D"),
-                    PitchSlotDef("3", 31f, 33f, "ATT G"),
-                    PitchSlotDef("4", 69f, 33f, "ATT D")
+                    PitchSlotDef("3", 31f, 35f, "ATT G"),
+                    PitchSlotDef("4", 69f, 35f, "ATT D")
                 )
             )
         ),
@@ -106,14 +108,14 @@ object WatchFormations {
                 label = "3-3-1",
                 desc = "Réf. FFF · 3 déf., 3 mil., 1 att.",
                 slots = listOf(
-                    PitchSlotDef("0", 50f, 76f, "GB"),
+                    PitchSlotDef("0", 50f, 75f, "GB"),
                     PitchSlotDef("1", 22f, 61f, "DEF G"),
                     PitchSlotDef("2", 50f, 62f, "DEF C"),
                     PitchSlotDef("3", 78f, 61f, "DEF D"),
-                    PitchSlotDef("4", 20f, 45f, "MIL G"),
-                    PitchSlotDef("5", 50f, 46f, "MIL C"),
-                    PitchSlotDef("6", 80f, 45f, "MIL D"),
-                    PitchSlotDef("7", 50f, 30f, "ATT")
+                    PitchSlotDef("4", 20f, 46f, "MIL G"),
+                    PitchSlotDef("5", 50f, 47f, "MIL C"),
+                    PitchSlotDef("6", 80f, 46f, "MIL D"),
+                    PitchSlotDef("7", 50f, 32f, "ATT")
                 )
             ),
             FormationOption(
@@ -121,14 +123,14 @@ object WatchFormations {
                 label = "3-2-2",
                 desc = "Solide · 3 déf., 2 mil., 2 att.",
                 slots = listOf(
-                    PitchSlotDef("0", 50f, 76f, "GB"),
+                    PitchSlotDef("0", 50f, 75f, "GB"),
                     PitchSlotDef("1", 22f, 61f, "DEF G"),
                     PitchSlotDef("2", 50f, 62f, "DEF C"),
                     PitchSlotDef("3", 78f, 61f, "DEF D"),
-                    PitchSlotDef("4", 31f, 46f, "MIL G"),
-                    PitchSlotDef("5", 69f, 46f, "MIL D"),
-                    PitchSlotDef("6", 31f, 30f, "ATT G"),
-                    PitchSlotDef("7", 69f, 30f, "ATT D")
+                    PitchSlotDef("4", 31f, 47f, "MIL G"),
+                    PitchSlotDef("5", 69f, 47f, "MIL D"),
+                    PitchSlotDef("6", 31f, 32f, "ATT G"),
+                    PitchSlotDef("7", 69f, 32f, "ATT D")
                 )
             ),
             FormationOption(
@@ -136,14 +138,14 @@ object WatchFormations {
                 label = "2-3-2",
                 desc = "Offensif · 2 déf., 3 mil., 2 att.",
                 slots = listOf(
-                    PitchSlotDef("0", 50f, 76f, "GB"),
+                    PitchSlotDef("0", 50f, 75f, "GB"),
                     PitchSlotDef("1", 31f, 61f, "DEF G"),
                     PitchSlotDef("2", 69f, 61f, "DEF D"),
-                    PitchSlotDef("3", 20f, 46f, "MIL G"),
-                    PitchSlotDef("4", 50f, 47f, "MIL C"),
-                    PitchSlotDef("5", 80f, 46f, "MIL D"),
-                    PitchSlotDef("6", 31f, 30f, "ATT G"),
-                    PitchSlotDef("7", 69f, 30f, "ATT D")
+                    PitchSlotDef("3", 20f, 47f, "MIL G"),
+                    PitchSlotDef("4", 50f, 48f, "MIL C"),
+                    PitchSlotDef("5", 80f, 47f, "MIL D"),
+                    PitchSlotDef("6", 31f, 32f, "ATT G"),
+                    PitchSlotDef("7", 69f, 32f, "ATT D")
                 )
             ),
             FormationOption(
@@ -151,14 +153,14 @@ object WatchFormations {
                 label = "2-4-1",
                 desc = "Milieu · 2 déf., 4 mil., 1 att.",
                 slots = listOf(
-                    PitchSlotDef("0", 50f, 76f, "GB"),
+                    PitchSlotDef("0", 50f, 75f, "GB"),
                     PitchSlotDef("1", 31f, 61f, "DEF G"),
                     PitchSlotDef("2", 69f, 61f, "DEF D"),
-                    PitchSlotDef("3", 17f, 45f, "MIL G"),
-                    PitchSlotDef("4", 39f, 48f, "MIL C"),
-                    PitchSlotDef("5", 61f, 48f, "MIL C"),
-                    PitchSlotDef("6", 83f, 45f, "MIL D"),
-                    PitchSlotDef("7", 50f, 30f, "ATT")
+                    PitchSlotDef("3", 17f, 46f, "MIL G"),
+                    PitchSlotDef("4", 39f, 49f, "MIL C"),
+                    PitchSlotDef("5", 61f, 49f, "MIL C"),
+                    PitchSlotDef("6", 83f, 46f, "MIL D"),
+                    PitchSlotDef("7", 50f, 32f, "ATT")
                 )
             )
         ),
@@ -192,6 +194,8 @@ fun PitchPickerOverlay(
     badgeId: String? = null,
     clickableFormation: Boolean = false,
     dragMode: Boolean = false,
+    bottomLabel: String = "Annuler",
+    bottomIsPrimary: Boolean = false,
     onFormationClick: (() -> Unit)? = null,
     onBenchClick: (() -> Unit)? = null,
     onSwapSlots: ((String, String) -> Unit)? = null,
@@ -201,9 +205,9 @@ fun PitchPickerOverlay(
     val slots = remember(format, formation) { WatchFormations.slotsFor(format, formation) }
     val density = LocalDensity.current
     val dragSlopPx = with(density) { 10.dp.toPx() }
-    val dropRadiusPx = with(density) { 44.dp.toPx() }
-    val nodeHalfW = with(density) { 34.dp.toPx() }
-    val nodeHalfH = with(density) { 24.dp.toPx() }
+    val dropRadiusPx = with(density) { 42.dp.toPx() }
+    val nodeHalfW = with(density) { if (format == "8") 28.dp.toPx() else 34.dp.toPx() }
+    val nodeHalfH = with(density) { if (format == "8") 12.dp.toPx() else 14.dp.toPx() }
 
     var draggingSlot by remember { mutableStateOf<String?>(null) }
     var dragDelta by remember { mutableStateOf(Offset.Zero) }
@@ -224,26 +228,24 @@ fun PitchPickerOverlay(
         // Repères de terrain (ligne médiane, rond central, surfaces)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val stroke = Stroke(width = 1.4.dp.toPx())
-            val lineColor = Color.White.copy(alpha = 0.25f)
-            val midY = size.height * 0.46f
+            val lineColor = Color.White.copy(alpha = 0.24f)
+            val midY = size.height * 0.47f
             drawLine(lineColor, Offset(size.width * 0.08f, midY), Offset(size.width * 0.92f, midY), strokeWidth = stroke.width)
             drawCircle(lineColor, radius = size.width * 0.115f, center = Offset(size.width * 0.5f, midY), style = stroke)
-            // Surface basse (notre gardien)
             drawRoundRect(
                 lineColor,
-                topLeft = Offset(size.width * 0.28f, size.height * 0.72f),
+                topLeft = Offset(size.width * 0.28f, size.height * 0.71f),
                 size = Size(size.width * 0.44f, size.height * 0.22f),
                 cornerRadius = CornerRadius(4.dp.toPx()),
                 style = stroke
             )
             drawRoundRect(
                 lineColor,
-                topLeft = Offset(size.width * 0.38f, size.height * 0.81f),
+                topLeft = Offset(size.width * 0.38f, size.height * 0.80f),
                 size = Size(size.width * 0.24f, size.height * 0.12f),
                 cornerRadius = CornerRadius(3.dp.toPx()),
                 style = stroke
             )
-            // Surface haute (adverse)
             drawRoundRect(
                 lineColor,
                 topLeft = Offset(size.width * 0.30f, size.height * 0.06f),
@@ -253,7 +255,7 @@ fun PitchPickerOverlay(
             )
         }
 
-        // Bandeau haut compact (titre ou formation cliquable + action / aide)
+        // Bandeau haut compact (sans texte d'aide superflu)
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -266,7 +268,7 @@ fun PitchPickerOverlay(
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(PitchDeep.copy(alpha = 0.88f))
+                        .background(PitchDeep.copy(alpha = 0.90f))
                         .border(1.dp, PitchGold.copy(alpha = 0.55f), CircleShape)
                         .clickable { onFormationClick() }
                         .padding(horizontal = 10.dp, vertical = 3.dp)
@@ -278,28 +280,16 @@ fun PitchPickerOverlay(
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
-                if (dragMode) {
-                    Text(
-                        text = "Glisser = échanger · Appui = banc",
-                        color = Color.White.copy(alpha = 0.78f),
-                        fontSize = 8.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(PitchDeep.copy(alpha = 0.58f))
-                            .padding(horizontal = 7.dp, vertical = 1.dp)
-                    )
-                }
             } else {
                 Text(
                     text = title,
                     color = PitchGold,
-                    fontSize = 11.sp,
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(PitchDeep.copy(alpha = 0.78f))
-                        .padding(horizontal = 9.dp, vertical = 2.dp)
+                        .background(PitchDeep.copy(alpha = 0.82f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
                 )
                 topAction?.let { (lbl, act) ->
                     Box(
@@ -308,15 +298,15 @@ fun PitchPickerOverlay(
                             .background(Color(0xFF2B4C7E))
                             .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
                             .clickable { act() }
-                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                            .padding(horizontal = 9.dp, vertical = 2.dp)
                     ) {
-                        Text(lbl, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(lbl, color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
 
-        // Joueurs positionnés selon la formation active
+        // Bulles prénom compactes placées selon la formation
         slots.forEach { slotDef ->
             val pid = places[slotDef.slot] ?: return@forEach
             val player = players[pid] ?: return@forEach
@@ -348,8 +338,7 @@ fun PitchPickerOverlay(
                                 change.consume()
                                 break
                             }
-                            val step = change.position - change.previousPosition
-                            accum += step
+                            accum += (change.position - change.previousPosition)
                             if (!startedDrag && hypot(accum.x, accum.y) > dragSlopPx) {
                                 startedDrag = true
                                 draggingSlot = slotDef.slot
@@ -392,7 +381,7 @@ fun PitchPickerOverlay(
                 Modifier.clickable { onPick(player) }
             }
 
-            Column(
+            Box(
                 modifier = Modifier
                     .offset {
                         IntOffset(
@@ -400,81 +389,60 @@ fun PitchPickerOverlay(
                             (baseCy - nodeHalfH).roundToInt()
                         )
                     }
-                    .widthIn(min = 68.dp, max = 68.dp)
+                    .widthIn(min = if (format == "8") 54.dp else 62.dp, max = if (format == "8") 60.dp else 72.dp)
                     .zIndex(if (isDragging) 50f else if (isDropTarget) 30f else 10f)
                     .then(gestureMod)
                     .graphicsLayer {
                         translationX = curDx
                         translationY = curDy
                     }
-                    .alpha(if (isDisabled) 0.38f else 1f)
-                    .scale(if (isDragging) 1.12f else if (isDropTarget) 1.10f else 1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                val jerseySize = if (format == "8") 24.dp else 29.dp
-                Box(
-                    modifier = Modifier
-                        .size(jerseySize)
-                        .clip(CircleShape)
-                        .background(
-                            when {
-                                isBadge -> PitchGreen
-                                isGk -> Color(0xFF0F2340)
-                                else -> PitchGold
-                            }
-                        )
-                        .border(
-                            width = if (isDropTarget) 2.5.dp else 1.8.dp,
-                            color = when {
-                                isDropTarget -> PitchDrop
-                                isBadge -> Color.White
-                                isGk -> PitchGold
-                                else -> PitchDeep
-                            },
-                            shape = CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (isBadge) "⚽" else player.numero.ifEmpty { player.nom.take(1).uppercase() },
+                    .alpha(if (isDisabled) 0.44f else 1f)
+                    .scale(if (isDragging) 1.12f else if (isDropTarget) 1.12f else 1f)
+                    .clip(CircleShape)
+                    .background(
+                        when {
+                            isBadge -> PitchGreen
+                            isGk -> Color(0xFF0F2340)
+                            else -> PitchGold
+                        }
+                    )
+                    .border(
+                        width = if (isDropTarget) 2.5.dp else 1.6.dp,
                         color = when {
+                            isDropTarget -> PitchDrop
                             isBadge -> Color.White
                             isGk -> PitchGold
                             else -> PitchDeep
                         },
-                        fontSize = if (format == "8") 9.5.sp else 11.5.sp,
-                        fontWeight = FontWeight.Black
+                        shape = CircleShape
                     )
-                }
+                    .padding(horizontal = if (format == "8") 6.dp else 9.dp, vertical = if (format == "8") 4.dp else 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 Text(
-                    text = player.nom,
-                    color = if (isDropTarget) PitchDrop else Color.White,
+                    text = if (isBadge) "⚽ ${player.nom}" else player.nom,
+                    color = when {
+                        isDropTarget -> PitchDrop
+                        isBadge -> Color.White
+                        isGk -> PitchGold
+                        else -> PitchDeep
+                    },
                     fontSize = if (format == "8") 8.5.sp else 10.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.Black,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(PitchDeep.copy(alpha = 0.84f))
-                        .border(
-                            width = 0.8.dp,
-                            color = if (isDropTarget) PitchDrop else Color.White.copy(alpha = 0.14f),
-                            shape = CircleShape
-                        )
-                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                    textAlign = TextAlign.Center
                 )
             }
         }
 
-        // Bas : Banc (si utile) + Annuler
+        // Bas : Banc (si utile) + Annuler / ✓ Valider bien rentrés dans le cercle
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 10.dp)
+                .padding(bottom = 14.dp)
                 .zIndex(20f),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (onBenchClick != null && benchCount > 0) {
@@ -484,20 +452,29 @@ fun PitchPickerOverlay(
                         .background(Color(0xFF3A3114))
                         .border(1.dp, PitchGold.copy(alpha = 0.45f), CircleShape)
                         .clickable { onBenchClick() }
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
-                    Text("🪑 Banc ($benchCount)", color = PitchGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("Banc ($benchCount)", color = PitchGold, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(Color(0xEB0F2340))
-                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                    .background(if (bottomIsPrimary) Color(0xFF174A32) else Color(0xEB0F2340))
+                    .border(
+                        1.dp,
+                        if (bottomIsPrimary) PitchDrop.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.18f),
+                        CircleShape
+                    )
                     .clickable { onCancel() }
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
-                Text("Annuler", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    bottomLabel,
+                    color = if (bottomIsPrimary) PitchDrop else Color.White,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
             }
         }
     }
@@ -510,22 +487,28 @@ fun FormationPickerOverlay(
     onPick: (String) -> Unit,
     onCancel: () -> Unit
 ) {
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
+    val listState = rememberLazyListState()
+    val focusRequester = remember { FocusRequester() }
     val options = remember(format) { WatchFormations.listFor(format) }
-    ScalingLazyColumn(
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+    LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .background(PitchDeep),
-        autoCentering = null,
-        flingBehavior = ScrollableDefaults.flingBehavior(),
-        rotaryScrollableBehavior = RotaryScrollableDefaults.behavior(listState),
-        contentPadding = PaddingValues(top = 28.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .background(PitchDeep)
+            .rotaryScrollable(
+                behavior = RotaryScrollableDefaults.behavior(listState),
+                focusRequester = focusRequester
+            )
+            .focusable(),
+        contentPadding = PaddingValues(top = 24.dp, bottom = 30.dp, start = 16.dp, end = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         item {
             Text(
-                text = "Formation (foot à $format)",
+                text = "Formation (à $format)",
                 color = PitchGold,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.ExtraBold
@@ -535,7 +518,7 @@ fun FormationPickerOverlay(
             val active = opt.id == currentFormation
             Chip(
                 onClick = { onPick(opt.id) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(42.dp),
                 colors = ChipDefaults.chipColors(
                     backgroundColor = if (active) Color(0xFF174A32) else PitchCard
                 ),
@@ -548,16 +531,16 @@ fun FormationPickerOverlay(
                         Text(
                             opt.label,
                             color = if (active) PitchDrop else PitchGold,
-                            fontSize = 13.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
                         if (active) {
-                            Text("ACTUEL", color = PitchDrop, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text("ACTUEL", color = PitchDrop, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 },
                 secondaryLabel = {
-                    Text(opt.desc, color = PitchMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(opt.desc, color = PitchMuted, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             )
         }

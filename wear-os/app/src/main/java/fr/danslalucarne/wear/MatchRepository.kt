@@ -169,6 +169,7 @@ class MatchRepository(context: Context) {
             type = "amical",
             titre = "Match d'essai",
             date = "2026-12-24",
+            heure = "14:00",
             mitemps = "2x10",
             statut = "en_cours"
         )
@@ -545,6 +546,48 @@ class MatchRepository(context: Context) {
         showToast("2e mi-temps lancée !")
     }
 
+    fun startShootout(mid: String, n: Int, first: String = "nous") {
+        val tab = TabState(nous = 0, eux = 0, n = n.coerceIn(1, 10), first = if (first == "eux") "eux" else "nous")
+        updateMatchLocal(mid) { it.copy(tab = tab) } ?: return
+        enqueueAndSync(mid, listOf(putOp("Matchs", JSONObject().put("id", mid).put("tab", tab.toJson()))))
+        showToast("🎯 TAB : ${tab.n} tireurs")
+    }
+
+    fun addShootoutShot(mid: String, camp: String, tireurId: String, gardienId: String, ok: Boolean, round: Int) {
+        val snap0 = _state.value.snapshot
+        val m0 = snap0.matches[mid] ?: return
+        val curTab = m0.tab ?: TabState()
+        val shot = TabShot(camp = camp, tireur = tireurId, gardien = gardienId, ok = ok, r = round)
+        val nextTirs = curTab.tirs + shot
+        val nous = nextTirs.count { it.camp == "nous" && it.ok }
+        val eux = nextTirs.count { it.camp == "eux" && it.ok }
+        val nextTab = curTab.copy(nous = nous, eux = eux, tirs = nextTirs)
+        updateMatchLocal(mid) { it.copy(tab = nextTab) }
+        enqueueAndSync(mid, listOf(putOp("Matchs", JSONObject().put("id", mid).put("tab", nextTab.toJson()))))
+        showToast("${if (ok) "⚽ BUT" else "🧤 ARRÊT"} ($nous–$eux)")
+    }
+
+    fun undoShootoutShot(mid: String) {
+        val snap0 = _state.value.snapshot
+        val m0 = snap0.matches[mid] ?: return
+        val curTab = m0.tab ?: return
+        if (curTab.tirs.isEmpty()) return
+        val nextTirs = curTab.tirs.dropLast(1)
+        val nous = nextTirs.count { it.camp == "nous" && it.ok }
+        val eux = nextTirs.count { it.camp == "eux" && it.ok }
+        val nextTab = curTab.copy(nous = nous, eux = eux, tirs = nextTirs)
+        updateMatchLocal(mid) { it.copy(tab = nextTab) }
+        enqueueAndSync(mid, listOf(putOp("Matchs", JSONObject().put("id", mid).put("tab", nextTab.toJson()))))
+        showToast("↩ Tir annulé ($nous–$eux)")
+    }
+
+    fun pauseIfRunning(mid: String) {
+        val m0 = _state.value.snapshot.matches[mid] ?: return
+        if (m0.chrono.start > 0L && m0.chrono.paused == null && !m0.chrono.mt) {
+            togglePause(mid)
+        }
+    }
+
     fun finishMatch(mid: String) {
         val m = updateMatchLocal(mid) { old ->
             val endTs = old.chrono.end ?: old.chrono.paused ?: System.currentTimeMillis()
@@ -556,7 +599,9 @@ class MatchRepository(context: Context) {
             .put("chrono", m.chrono.toJson())
             .put("butsPour", m.butsPour)
             .put("butsContre", m.butsContre)
+        if (m.tab != null) row.put("tab", m.tab.toJson())
         enqueueAndSync(mid, listOf(putOp("Matchs", row)))
-        showToast("🏁 Score final : ${m.butsPour}–${m.butsContre}")
+        val tabTxt = m.tab?.let { " · TAB ${it.nous}–${it.eux}" }.orEmpty()
+        showToast("🏁 Final : ${m.butsPour}–${m.butsContre}$tabTxt")
     }
 }

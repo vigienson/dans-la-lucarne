@@ -17,7 +17,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +33,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -42,11 +48,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -57,10 +67,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.foundation.lazy.items
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
+import androidx.wear.compose.foundation.rotary.rotaryScrollable
 import androidx.wear.compose.material.Button
 import androidx.wear.compose.material.ButtonDefaults
 import androidx.wear.compose.material.Chip
@@ -71,6 +79,7 @@ import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.PageIndicatorState
 import androidx.wear.compose.material.Text
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val BgDeep = Color(0xFF091326)
 private val CardBg = Color(0xFF15294A)
@@ -79,6 +88,10 @@ private val WinGreen = Color(0xFF28B463)
 private val WinText = Color(0xFF4CD08A)
 private val LossRed = Color(0xFFC62828)
 private val Muted = Color(0xFF9EB3D4)
+private val HtBg = Color(0xFF5C3B09)
+private val HtText = Color(0xFFF6B93B)
+private val TabPurple = Color(0xFF3D2466)
+private val TabPurpleTxt = Color(0xFFE0C3FC)
 
 class MainActivity : ComponentActivity() {
     private lateinit var repo: MatchRepository
@@ -93,7 +106,6 @@ class MainActivity : ComponentActivity() {
                 val st by repo.state.collectAsStateWithLifecycle()
                 val activeMatch = st.activeMatchId?.let { st.snapshot.matches[it] }
 
-                // Garde l'écran allumé uniquement pendant un match en cours
                 DisposableEffect(activeMatch?.statut) {
                     if (activeMatch?.statut == "en_cours") {
                         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -129,7 +141,6 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Bandeau toast fugace (confirmation but / changement / vocal)
                     st.toast?.let { msg ->
                         Box(
                             modifier = Modifier
@@ -137,12 +148,12 @@ class MainActivity : ComponentActivity() {
                                 .padding(top = 8.dp, start = 18.dp, end = 18.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(Color(0xEE1A365D))
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = msg,
                                 color = UsdfGold,
-                                fontSize = 11.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -175,6 +186,17 @@ private fun haptic(context: Context, strong: Boolean = false) {
 private fun formatClock(ms: Long): String {
     val s = (ms / 1000L).coerceAtLeast(0L)
     return "%02d:%02d".format(s / 60L, s % 60L)
+}
+
+private fun formatShortDate(isoDate: String, heure: String): String {
+    if (isoDate.isBlank()) return heure.ifBlank { "Prévu" }
+    val parts = isoDate.split("-")
+    if (parts.size != 3) return if (heure.isNotBlank()) "$isoDate · $heure" else isoDate
+    val months = arrayOf("jan.", "fév.", "mar.", "avr.", "mai", "juin", "juil.", "août", "sep.", "oct.", "nov.", "déc.")
+    val mIdx = ((parts[1].toIntOrNull() ?: 1) - 1).coerceIn(0, 11)
+    val day = parts[2].toIntOrNull() ?: 1
+    val dTxt = "$day ${months[mIdx]}"
+    return if (heure.isNotBlank()) "$dTxt · $heure" else dTxt
 }
 
 @Composable
@@ -228,103 +250,114 @@ private fun MatchListScreen(
     onRefresh: () -> Unit,
     onLogout: () -> Unit
 ) {
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
+    val listState = rememberLazyListState()
+    val focusRequester = remember { FocusRequester() }
 
-    val orderedMatches = remember(state.snapshot) {
-        state.snapshot.matches.values.sortedWith(
-            compareBy<MatchRow> {
-                when (it.statut) {
-                    "en_cours" -> 0
-                    "prevu" -> 1
-                    else -> 2
-                }
-            }.thenByDescending { state.snapshot.events[it.rencontre]?.date.orEmpty() }
-                .thenByDescending { it.ordre }
-        ).take(12)
+    // Uniquement en_cours et prochains matchs prévus (matchs terminés masqués !)
+    // Tri chronologique : EN DIRECT d'abord, puis date ↑, heure ↑, ordre ↑
+    val upcomingMatches = remember(state.snapshot) {
+        state.snapshot.matches.values
+            .filter { it.id != DEMO_MATCH_ID && (it.statut == "en_cours" || it.statut == "prevu") }
+            .sortedWith(
+                compareBy<MatchRow> { if (it.statut == "en_cours") 0 else 1 }
+                    .thenBy { state.snapshot.events[it.rencontre]?.date.orEmpty().ifBlank { "9999-99-99" } }
+                    .thenBy { state.snapshot.events[it.rencontre]?.heure.orEmpty().ifBlank { "99:99" } }
+                    .thenBy { it.ordre }
+            )
     }
 
-    ScalingLazyColumn(
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+    LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
-        autoCentering = null,
-        flingBehavior = ScrollableDefaults.flingBehavior(),
-        rotaryScrollableBehavior = RotaryScrollableDefaults.behavior(listState),
-        contentPadding = PaddingValues(top = 28.dp, bottom = 36.dp, start = 14.dp, end = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .rotaryScrollable(RotaryScrollableDefaults.behavior(listState), focusRequester)
+            .focusable(),
+        contentPadding = PaddingValues(top = 22.dp, bottom = 30.dp, start = 16.dp, end = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         item {
             Text(
                 text = state.snapshot.clubAbrev,
                 color = UsdfGold,
-                fontSize = 13.sp,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.ExtraBold
             )
         }
         item {
-            CompactChip(
-                onClick = onRefresh,
-                label = {
-                    Text(
-                        if (state.syncing) "Synchro..." else "↻ Actualiser" + if (state.pendingOps > 0) " (${state.pendingOps})" else "",
-                        fontSize = 11.sp
-                    )
-                },
-                colors = ChipDefaults.secondaryChipColors(backgroundColor = CardBg)
-            )
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(CardBg)
+                    .clickable { onRefresh() }
+                    .padding(horizontal = 12.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    if (state.syncing) "Synchro..." else "↻ Actualiser" + if (state.pendingOps > 0) " (${state.pendingOps})" else "",
+                    color = Color.White,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
         if (state.role == "admin") {
             item {
-                Chip(
-                    onClick = onStartDemo,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ChipDefaults.chipColors(backgroundColor = Color(0xFF3A3114)),
-                    label = {
-                        Text("🧪 Match d'essai", color = UsdfGold, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
-                    },
-                    secondaryLabel = {
-                        Text("Admin uniquement · local", color = Color(0xFFD6C78A), fontSize = 10.sp)
-                    }
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xFF3A3114))
+                        .clickable { onStartDemo() }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text("🧪 Match d'essai", color = UsdfGold, fontWeight = FontWeight.ExtraBold, fontSize = 11.5.sp)
+                    Text("Admin uniquement · local", color = Color(0xFFD6C78A), fontSize = 9.5.sp)
+                }
             }
         }
-        if (orderedMatches.isEmpty()) {
+        if (upcomingMatches.isEmpty()) {
             item {
-                Text("Aucun match trouvé", color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center)
+                Text(
+                    "Pas de match aujourd'hui",
+                    color = Muted,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
             }
         } else {
-            items(orderedMatches, key = { it.id }) { m ->
+            items(upcomingMatches, key = { it.id }) { m ->
                 val isLive = m.statut == "en_cours"
-                val tag = when (m.statut) {
-                    "en_cours" -> "● EN DIRECT"
-                    "prevu" -> "PRÊT"
-                    else -> "FINI"
+                val ev = state.snapshot.events[m.rencontre]
+                val sub = if (isLive) "● EN DIRECT · ${m.butsPour}–${m.butsContre}"
+                else formatShortDate(ev?.date.orEmpty(), ev?.heure.orEmpty())
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (isLive) Color(0xFF174A32) else CardBg)
+                        .clickable { onPick(m.id) }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text("vs ${m.adversaire}", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(sub, color = if (isLive) WinText else Muted, fontSize = 10.sp)
                 }
-                Chip(
-                    onClick = { onPick(m.id) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ChipDefaults.chipColors(
-                        backgroundColor = if (isLive) Color(0xFF174A32) else CardBg
-                    ),
-                    label = {
-                        Text("vs ${m.adversaire}", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    },
-                    secondaryLabel = {
-                        Text(
-                            "$tag · ${m.butsPour}–${m.butsContre}",
-                            color = if (isLive) WinText else Muted,
-                            fontSize = 11.sp
-                        )
-                    }
-                )
             }
         }
         item {
             Spacer(Modifier.height(4.dp))
-            CompactChip(
-                onClick = onLogout,
-                label = { Text("Changer code", fontSize = 10.sp) },
-                colors = ChipDefaults.secondaryChipColors(backgroundColor = Color(0xFF2B1D24))
-            )
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xFF2B1D24))
+                    .clickable { onLogout() }
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Text("Changer code", color = Color.White, fontSize = 9.5.sp)
+            }
         }
     }
 }
@@ -337,6 +370,7 @@ private sealed class ActiveOverlay {
     data object PickSubOut : ActiveOverlay()
     data class PickSubIn(val outId: String) : ActiveOverlay()
     data object PickFormation : ActiveOverlay()
+    data class TabShootout(val fromFinish: Boolean = false) : ActiveOverlay()
     data object GoalsList : ActiveOverlay()
 }
 
@@ -355,7 +389,13 @@ private fun MatchRemotePager(
 ) {
     val context = LocalContext.current
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
+    val scope = rememberCoroutineScope()
     var overlay by remember { mutableStateOf<ActiveOverlay>(ActiveOverlay.None) }
+
+    val jumpToScore: () -> Unit = {
+        overlay = ActiveOverlay.None
+        scope.launch { pagerState.scrollToPage(0) }
+    }
 
     val squadPlayers = remember(match.compo.joueurs, state.snapshot.players) {
         val list = match.compo.joueurs.mapNotNull { state.snapshot.players[it] }.distinctBy { it.id }
@@ -366,7 +406,6 @@ private fun MatchRemotePager(
     val pitchPlayers = remember(squadPlayers, onPitchIds) { squadPlayers.filter { it.id in onPitchIds } }
     val benchPlayers = remember(squadPlayers, onPitchIds) { squadPlayers.filter { it.id !in onPitchIds } }
 
-    // Buts du match ordonnés du plus récent au plus ancien, avec le score cumulé à chaque but
     val goalEntries = remember(state.snapshot.goals, match.id) {
         val chronoGoals = state.snapshot.goals.values
             .filter { it.match == match.id }
@@ -377,6 +416,18 @@ private fun MatchRemotePager(
             if (g.camp == "nous") bp++ else bc++
             GoalListEntry(g, "$bp–$bc")
         }.reversed()
+    }
+
+    val handleFinishTap: () -> Unit = {
+        if (match.butsPour == match.butsContre && match.tab == null) {
+            repo.pauseIfRunning(match.id)
+            haptic(context, true)
+            overlay = ActiveOverlay.TabShootout(fromFinish = true)
+            repo.showVoiceFeedback("Égalité : TAB ou Nul")
+        } else {
+            haptic(context, true)
+            repo.finishMatch(match.id)
+        }
     }
 
     val voicePrompt = if (pagerState.currentPage == 1) {
@@ -415,7 +466,7 @@ private fun MatchRemotePager(
                 VoiceCommand.Resume -> repo.togglePause(match.id)
                 VoiceCommand.HalfTime -> repo.halfTime(match.id)
                 VoiceCommand.UndoGoal -> repo.undoLastGoal(match.id)
-                VoiceCommand.FinishMatch -> repo.finishMatch(match.id)
+                VoiceCommand.FinishMatch -> handleFinishTap()
                 is VoiceCommand.Unknown -> {
                     haptic(context, false)
                     repo.showVoiceFeedback("🎙️ « ${cmd.raw.take(22)} » ?")
@@ -425,7 +476,6 @@ private fun MatchRemotePager(
         }
     )
 
-    // Overlays tactiles : mini-terrain rond pour foot à 5 / 8, liste fluide pour banc / foot à 11
     val canUsePitch = WatchFormations.slotsFor(match.format, match.compo.formation).isNotEmpty() && match.compo.places.size >= 2
 
     when (val ov = overlay) {
@@ -529,7 +579,7 @@ private fun MatchRemotePager(
                     onPick = { p ->
                         haptic(context, true)
                         repo.swapGoalkeeper(match.id, p.id)
-                        overlay = ActiveOverlay.None
+                        jumpToScore() // Retour direct à l'écran 1 !
                     },
                     onCancel = { overlay = ActiveOverlay.None }
                 )
@@ -544,7 +594,7 @@ private fun MatchRemotePager(
                     onPick = { p ->
                         haptic(context, true)
                         repo.swapGoalkeeper(match.id, p.id)
-                        overlay = ActiveOverlay.None
+                        jumpToScore() // Retour direct à l'écran 1 !
                     },
                     onCancel = { overlay = ActiveOverlay.None }
                 )
@@ -561,13 +611,15 @@ private fun MatchRemotePager(
                     players = state.snapshot.players,
                     clickableFormation = true,
                     dragMode = true,
+                    bottomLabel = "✓ Valider",
+                    bottomIsPrimary = true,
                     onFormationClick = { overlay = ActiveOverlay.PickFormation },
                     onSwapSlots = { sA, sB ->
                         haptic(context, true)
                         repo.swapPitchSlots(match.id, sA, sB)
                     },
                     onPick = { p -> overlay = ActiveOverlay.PickSubIn(p.id) },
-                    onCancel = { overlay = ActiveOverlay.None }
+                    onCancel = { jumpToScore() } // ✓ Valider → retour direct à l'écran 1 !
                 )
             } else {
                 val outCandidates = if (pitchPlayers.isNotEmpty()) pitchPlayers else squadPlayers
@@ -577,7 +629,8 @@ private fun MatchRemotePager(
                     tagFor = { if (it.id == gkId) "GB" else "TERRAIN" },
                     topAction = "Formation : ${match.compo.formation} ▾" to { overlay = ActiveOverlay.PickFormation },
                     onPick = { p -> overlay = ActiveOverlay.PickSubIn(p.id) },
-                    onCancel = { overlay = ActiveOverlay.None }
+                    onCancel = { jumpToScore() },
+                    cancelLabel = "✓ Valider"
                 )
             }
             return
@@ -606,8 +659,37 @@ private fun MatchRemotePager(
                 onPick = { p ->
                     haptic(context, true)
                     repo.substitutePlayers(match.id, ov.outId, p.id)
-                    overlay = ActiveOverlay.None
+                    overlay = ActiveOverlay.PickSubOut // Reste sur l'écran Tactique !
                 },
+                onCancel = { overlay = ActiveOverlay.PickSubOut }
+            )
+            return
+        }
+        is ActiveOverlay.TabShootout -> {
+            TabShootoutOverlay(
+                match = match,
+                clubAbrev = state.snapshot.clubAbrev,
+                squadPlayers = squadPlayers,
+                playersMap = state.snapshot.players,
+                fromFinish = ov.fromFinish,
+                onStart = { n ->
+                    haptic(context, true)
+                    repo.startShootout(match.id, n)
+                },
+                onAddShot = { camp, tireurId, gardienId, ok, round ->
+                    haptic(context, true)
+                    repo.addShootoutShot(match.id, camp, tireurId, gardienId, ok, round)
+                },
+                onUndo = {
+                    haptic(context, false)
+                    repo.undoShootoutShot(match.id)
+                },
+                onFinishMatch = {
+                    haptic(context, true)
+                    repo.finishMatch(match.id)
+                    jumpToScore()
+                },
+                onCloseToScore = { jumpToScore() },
                 onCancel = { overlay = ActiveOverlay.None }
             )
             return
@@ -645,8 +727,17 @@ private fun MatchRemotePager(
                     onKickoff = { haptic(context, true); repo.kickoff(match.id) },
                     onGoalUs = { overlay = ActiveOverlay.PickScorer() },
                     onGoalOpp = { haptic(context, true); repo.addGoal(match.id, "eux") },
+                    onTogglePause = {
+                        if (match.statut == "en_cours" && !match.chrono.mt) {
+                            haptic(context, true)
+                            repo.togglePause(match.id)
+                        }
+                    },
                     onMic = launchSpeech,
-                    onVar = { haptic(context, true); repo.undoLastGoal(match.id) }
+                    onVar = { haptic(context, true); repo.undoLastGoal(match.id) },
+                    onHalfTime = { haptic(context, true); repo.halfTime(match.id) },
+                    onSecondHalf = { haptic(context, true); repo.startSecondHalf(match.id) },
+                    onFinish = handleFinishTap
                 )
                 1 -> RotationsPage(
                     match = match,
@@ -663,6 +754,8 @@ private fun MatchRemotePager(
                     pendingOps = state.pendingOps,
                     repo = repo,
                     onOpenGoals = { overlay = ActiveOverlay.GoalsList },
+                    onOpenTab = { overlay = ActiveOverlay.TabShootout(fromFinish = false) },
+                    onFinish = handleFinishTap,
                     onBack = onBack
                 )
             }
@@ -676,6 +769,7 @@ private fun MatchRemotePager(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ScorePage(
     match: MatchRow,
@@ -684,10 +778,13 @@ private fun ScorePage(
     onKickoff: () -> Unit,
     onGoalUs: () -> Unit,
     onGoalOpp: () -> Unit,
+    onTogglePause: () -> Unit,
     onMic: () -> Unit,
-    onVar: () -> Unit
+    onVar: () -> Unit,
+    onHalfTime: () -> Unit,
+    onSecondHalf: () -> Unit,
+    onFinish: () -> Unit
 ) {
-    // Ticker local : évite de recomposer toutes les listes / overlays chaque seconde !
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val running = match.statut == "en_cours" && match.chrono.paused == null && !match.chrono.mt
     LaunchedEffect(running, match.id) {
@@ -702,6 +799,8 @@ private fun ScorePage(
     }
 
     val isDemo = match.id == DEMO_MATCH_ID
+    val (mtN, _) = repo.mtCfg(match)
+    val tabSuffix = match.tab?.let { " · TAB ${it.nous}–${it.eux}" }.orEmpty()
     val clk = when {
         match.statut == "prevu" -> if (isDemo) "🧪 ESSAI" else "PRÊT"
         match.statut == "termine" -> if (isDemo) "🧪 FINAL" else "FINAL"
@@ -710,52 +809,67 @@ private fun ScorePage(
         else -> (if (isDemo) "🧪 " else "") + formatClock(repo.elapsedMs(match, nowMs))
     }
 
+    val showHt = match.statut == "en_cours" && mtN == 2 && match.chrono.half == 1 && !match.chrono.mt
+    val show2h = match.statut == "en_cours" && match.chrono.mt
+    val showFin = match.statut != "termine"
+
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            text = if (isDemo) "$clk · Mode test" else "$clk · ${match.adversaire}",
-            color = if (isDemo) UsdfGold else Muted,
-            fontSize = 11.sp,
+            text = (if (isDemo) "$clk · Mode test" else "$clk · ${match.adversaire}") + tabSuffix,
+            color = if (isDemo || match.chrono.paused != null) UsdfGold else Muted,
+            fontSize = 10.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "${match.butsPour} – ${match.butsContre}",
-            color = Color.White,
-            fontSize = 38.sp,
-            fontWeight = FontWeight.Black
-        )
-        Spacer(Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .combinedClickable(
+                    onClick = {},
+                    onLongClick = onTogglePause
+                )
+                .padding(horizontal = 10.dp, vertical = 1.dp)
+        ) {
+            Text(
+                text = "${match.butsPour} – ${match.butsContre}",
+                color = if (match.chrono.paused != null) UsdfGold else Color.White,
+                fontSize = 35.sp,
+                fontWeight = FontWeight.Black
+            )
+        }
+        Spacer(Modifier.height(3.dp))
         if (match.statut == "prevu") {
             Button(
                 onClick = onKickoff,
-                modifier = Modifier.fillMaxWidth(0.86f).height(46.dp),
+                modifier = Modifier.fillMaxWidth(0.86f).height(44.dp),
                 colors = ButtonDefaults.buttonColors(backgroundColor = WinGreen)
             ) {
-                Text("COUP D'ENVOI", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = Color.White)
+                Text("COUP D'ENVOI", fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp, color = Color.White)
             }
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 Button(
                     onClick = onGoalUs,
-                    modifier = Modifier.weight(1f).height(48.dp),
+                    modifier = Modifier.weight(1f).height(42.dp),
                     colors = ButtonDefaults.buttonColors(backgroundColor = WinGreen)
                 ) {
-                    Text("+ NOUS", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, color = Color.White)
+                    Text("+ NOUS", fontWeight = FontWeight.ExtraBold, fontSize = 11.5.sp, color = Color.White)
                 }
                 Button(
                     onClick = onGoalOpp,
-                    modifier = Modifier.weight(1f).height(48.dp),
+                    modifier = Modifier.weight(1f).height(42.dp),
                     colors = ButtonDefaults.buttonColors(backgroundColor = LossRed)
                 ) {
-                    Text("+ EUX", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, color = Color.White)
+                    Text("+ EUX", fontWeight = FontWeight.ExtraBold, fontSize = 11.5.sp, color = Color.White)
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -763,28 +877,65 @@ private fun ScorePage(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CompactChip(
-                    onClick = onMic,
-                    label = { Text("🎙️ Vocal", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                    colors = ChipDefaults.secondaryChipColors(backgroundColor = CardBg)
-                )
-                CompactChip(
-                    onClick = onVar,
+                SmallPillBtn("🎙️ Vocal", CardBg, Color.White, minW = 78, onClick = onMic)
+                SmallPillBtn(
+                    text = "↩ VAR",
+                    bg = if (goalCount > 0) Color(0xFF3A3114) else Color(0xFF1A2233),
+                    fg = if (goalCount > 0) UsdfGold else Color(0x66FFFFFF),
                     enabled = goalCount > 0,
-                    label = {
-                        Text(
-                            "↩ VAR",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = if (goalCount > 0) UsdfGold else Color(0x66FFFFFF)
-                        )
-                    },
-                    colors = ChipDefaults.secondaryChipColors(
-                        backgroundColor = if (goalCount > 0) Color(0xFF3A3114) else Color(0xFF1A2233)
-                    )
+                    minW = 78,
+                    onClick = onVar
                 )
             }
+            if (showHt || show2h || showFin) {
+                Spacer(Modifier.height(5.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (showHt) {
+                        SmallPillBtn("⏱️ Mi-temps", HtBg, HtText, minW = 78, borderColor = HtText.copy(alpha = 0.4f), onClick = onHalfTime)
+                    } else if (show2h) {
+                        SmallPillBtn("▶️ 2e MT", Color(0xFF174A32), WinText, minW = 78, borderColor = WinText.copy(alpha = 0.45f), onClick = onSecondHalf)
+                    }
+                    if (showFin) {
+                        SmallPillBtn("🏁 Fin", LossRed, Color.White, minW = 78, onClick = onFinish)
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun SmallPillBtn(
+    text: String,
+    bg: Color,
+    fg: Color,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    minW: Int = 0,
+    borderColor: Color? = null,
+    onClick: () -> Unit
+) {
+    val base = modifier
+        .then(if (minW > 0) Modifier.width(minW.dp) else Modifier)
+        .height(27.dp)
+        .alpha(if (enabled) 1f else 0.45f)
+        .clip(CircleShape)
+        .background(bg)
+        .then(if (borderColor != null) Modifier.border(1.dp, borderColor, CircleShape) else Modifier)
+        .clickable(enabled = enabled) { onClick() }
+        .padding(horizontal = 8.dp)
+    Box(modifier = base, contentAlignment = Alignment.Center) {
+        Text(
+            text = text,
+            color = fg,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -800,43 +951,51 @@ private fun RotationsPage(
 ) {
     val gkName = match.compo.places["0"]?.let { players[it]?.nom } ?: "Non défini"
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Text(
             "🧤 $gkName · ${match.compo.formation}",
             color = UsdfGold,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.ExtraBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Text(
             "Terrain : $pitchCount · Banc : $benchCount",
             color = Muted,
-            fontSize = 10.sp
+            fontSize = 9.5.sp
         )
+        Spacer(Modifier.height(7.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(35.dp)
+                .clip(CircleShape)
+                .background(CardBg)
+                .clickable { onChangeGk() },
+            contentAlignment = Alignment.Center
+        ) {
+            Text("🧤 Changer GB", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+        }
+        Spacer(Modifier.height(5.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(35.dp)
+                .clip(CircleShape)
+                .background(CardBg)
+                .clickable { onSub() },
+            contentAlignment = Alignment.Center
+        ) {
+            Text("🔄 Remplacement", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+        }
         Spacer(Modifier.height(6.dp))
-        Chip(
-            onClick = onChangeGk,
-            modifier = Modifier.fillMaxWidth(),
-            colors = ChipDefaults.secondaryChipColors(backgroundColor = CardBg),
-            label = { Text("🧤 Changer GB", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
-        )
-        Spacer(Modifier.height(6.dp))
-        Chip(
-            onClick = onSub,
-            modifier = Modifier.fillMaxWidth(),
-            colors = ChipDefaults.secondaryChipColors(backgroundColor = CardBg),
-            label = { Text("🔄 Remplacement", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
-        )
-        Spacer(Modifier.height(6.dp))
-        CompactChip(
-            onClick = onMic,
-            label = { Text("🎙️ « Changement… »", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
-            colors = ChipDefaults.secondaryChipColors(backgroundColor = Color(0xFF1F3B68))
-        )
+        SmallPillBtn("🎙️ « Changement… »", Color(0xFF1F3B68), Color.White, onClick = onMic)
     }
 }
 
@@ -847,99 +1006,91 @@ private fun ControlsPage(
     pendingOps: Int,
     repo: MatchRepository,
     onOpenGoals: () -> Unit,
+    onOpenTab: () -> Unit,
+    onFinish: () -> Unit,
     onBack: () -> Unit
 ) {
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val (mtN, _) = repo.mtCfg(match)
     val isDemo = match.id == DEMO_MATCH_ID
-    ScalingLazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        autoCentering = null,
-        flingBehavior = ScrollableDefaults.flingBehavior(),
-        rotaryScrollableBehavior = RotaryScrollableDefaults.behavior(listState),
-        contentPadding = PaddingValues(top = 28.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+    val showPause = match.statut == "en_cours" && !match.chrono.mt
+    val showHt = match.statut == "en_cours" && mtN == 2 && match.chrono.half == 1 && !match.chrono.mt
+    val show2h = match.statut == "en_cours" && match.chrono.mt
+    val showFin = match.statut != "termine"
+    val tabLbl = match.tab?.let { "TAB ${it.nous}–${it.eux}" } ?: "TAB"
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        item {
-            Text(
-                if (isDemo) "🧪 ESSAI LOCAL (0 écriture)" else if (pendingOps > 0) "⏳ $pendingOps en attente" else "✓ Synchro OK",
-                color = if (isDemo || pendingOps > 0) UsdfGold else WinText,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
+        Text(
+            if (isDemo) "🧪 ESSAI LOCAL" else if (pendingOps > 0) "⏳ $pendingOps en attente" else "✓ Synchro OK",
+            color = if (isDemo || pendingOps > 0) UsdfGold else WinText,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(5.dp))
+        SmallPillBtn(
+            text = "📋 Buts ($goalCount)",
+            bg = Color(0xFF1F3B68),
+            fg = Color.White,
+            modifier = Modifier.fillMaxWidth().height(30.dp),
+            onClick = onOpenGoals
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            SmallPillBtn(
+                text = if (match.chrono.paused != null) "▶️ Reprise" else "⏸️ Pause",
+                bg = CardBg,
+                fg = Color.White,
+                enabled = showPause,
+                modifier = Modifier.weight(1f),
+                onClick = { repo.togglePause(match.id) }
+            )
+            SmallPillBtn(
+                text = "↩ VAR",
+                bg = if (goalCount > 0) Color(0xFF3A3114) else Color(0xFF1A2233),
+                fg = if (goalCount > 0) UsdfGold else Color(0x66FFFFFF),
+                enabled = goalCount > 0,
+                modifier = Modifier.weight(1f),
+                onClick = { repo.undoLastGoal(match.id) }
             )
         }
-        item {
-            Chip(
-                onClick = onOpenGoals,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ChipDefaults.secondaryChipColors(backgroundColor = Color(0xFF1F3B68)),
-                label = { Text("📋 Liste des buts ($goalCount)", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+        Spacer(Modifier.height(4.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            SmallPillBtn(
+                text = "🎯 $tabLbl",
+                bg = TabPurple,
+                fg = TabPurpleTxt,
+                modifier = Modifier.weight(1f),
+                onClick = onOpenTab
             )
+            when {
+                showHt -> SmallPillBtn("⏱️ Mi-temps", HtBg, HtText, modifier = Modifier.weight(1f), onClick = { repo.halfTime(match.id) })
+                show2h -> SmallPillBtn("▶️ 2e MT", Color(0xFF174A32), WinText, modifier = Modifier.weight(1f), onClick = { repo.startSecondHalf(match.id) })
+                showFin -> SmallPillBtn("🏁 Fin", LossRed, Color.White, modifier = Modifier.weight(1f), onClick = onFinish)
+                else -> SmallPillBtn("Terminé", Color(0xFF1A2233), Muted, enabled = false, modifier = Modifier.weight(1f), onClick = {})
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            if ((showHt || show2h) && showFin) {
+                SmallPillBtn("🏁 Fin", LossRed, Color.White, modifier = Modifier.weight(1f), onClick = onFinish)
+            } else {
+                SmallPillBtn("↻ Synchro", CardBg, Color.White, modifier = Modifier.weight(1f), onClick = { repo.refreshNow() })
+            }
+            SmallPillBtn("← Matchs", CardBg, Color.White, modifier = Modifier.weight(1f), onClick = onBack)
         }
         if (isDemo) {
-            item {
-                CompactChip(
-                    onClick = { repo.startDemoMatch() },
-                    label = { Text("↺ Réinitialiser essai", fontSize = 11.sp) },
-                    colors = ChipDefaults.secondaryChipColors(backgroundColor = Color(0xFF3A3114))
-                )
-            }
-        }
-        if (match.statut == "en_cours" && !match.chrono.mt) {
-            item {
-                Chip(
-                    onClick = { repo.togglePause(match.id) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ChipDefaults.secondaryChipColors(backgroundColor = CardBg),
-                    label = { Text(if (match.chrono.paused != null) "▶️ Reprendre" else "⏸️ Pause", fontSize = 12.sp) }
-                )
-            }
-        }
-        if (match.statut == "en_cours" && mtN == 2 && match.chrono.half == 1 && !match.chrono.mt) {
-            item {
-                Chip(
-                    onClick = { repo.halfTime(match.id) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ChipDefaults.secondaryChipColors(backgroundColor = CardBg),
-                    label = { Text("⏱️ Mi-temps", fontSize = 12.sp) }
-                )
-            }
-        }
-        if (match.statut == "en_cours" && match.chrono.mt) {
-            item {
-                Chip(
-                    onClick = { repo.startSecondHalf(match.id) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ChipDefaults.primaryChipColors(backgroundColor = WinGreen),
-                    label = { Text("▶️ 2e mi-temps", fontSize = 12.sp) }
-                )
-            }
-        }
-        item {
-            Chip(
-                onClick = { repo.undoLastGoal(match.id) },
-                enabled = goalCount > 0,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ChipDefaults.secondaryChipColors(backgroundColor = CardBg),
-                label = { Text("↩️ VAR : annuler dernier but", fontSize = 12.sp) }
+            Spacer(Modifier.height(4.dp))
+            SmallPillBtn(
+                text = "↺ Réinitialiser essai",
+                bg = Color(0xFF3A3114),
+                fg = UsdfGold,
+                onClick = { repo.startDemoMatch() }
             )
-        }
-        if (match.statut != "termine") {
-            item {
-                Chip(
-                    onClick = { repo.finishMatch(match.id) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ChipDefaults.primaryChipColors(backgroundColor = LossRed),
-                    label = { Text("🏁 Fin du match", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-                )
-            }
-        }
-        item {
-            CompactChip(onClick = { repo.refreshNow() }, label = { Text("↻ Synchroniser", fontSize = 11.sp) })
-        }
-        item {
-            CompactChip(onClick = onBack, label = { Text("← Matchs", fontSize = 11.sp) })
         }
     }
 }
@@ -951,43 +1102,36 @@ private fun GoalsListOverlay(
     onDelete: (String) -> Unit,
     onClose: () -> Unit
 ) {
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
-    ScalingLazyColumn(
+    val listState = rememberLazyListState()
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+    LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .background(BgDeep),
-        autoCentering = null,
-        flingBehavior = ScrollableDefaults.flingBehavior(),
-        rotaryScrollableBehavior = RotaryScrollableDefaults.behavior(listState),
-        contentPadding = PaddingValues(top = 28.dp, bottom = 36.dp, start = 14.dp, end = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            .background(BgDeep)
+            .rotaryScrollable(RotaryScrollableDefaults.behavior(listState), focusRequester)
+            .focusable(),
+        contentPadding = PaddingValues(top = 24.dp, bottom = 32.dp, start = 16.dp, end = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         item {
             Text(
                 "Liste des buts (${goals.size})",
                 color = UsdfGold,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.ExtraBold
             )
         }
         if (goals.isEmpty()) {
             item {
-                Text(
-                    "Aucun but marqué",
-                    color = Muted,
-                    fontSize = 11.sp,
-                    textAlign = TextAlign.Center
-                )
+                Text("Aucun but marqué", color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center)
             }
         } else {
             item {
-                Text(
-                    "Appui sur un but = supprimer",
-                    color = Muted,
-                    fontSize = 9.sp,
-                    textAlign = TextAlign.Center
-                )
+                Text("Appui sur un but = supprimer", color = Muted, fontSize = 9.sp, textAlign = TextAlign.Center)
             }
             items(goals, key = { it.goal.id }) { entry ->
                 val g = entry.goal
@@ -1001,36 +1145,30 @@ private fun GoalsListOverlay(
                 val assist = if (isUs && g.passeur.isNotEmpty()) {
                     players[g.passeur]?.nom?.let { " · PD $it" }.orEmpty()
                 } else ""
-                Chip(
-                    onClick = { onDelete(g.id) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ChipDefaults.chipColors(
-                        backgroundColor = if (isUs) Color(0xFF174A32) else Color(0xFF4B1D24)
-                    ),
-                    label = {
-                        Text(
-                            "${if (isUs) "⚽" else "🥅"} $title",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    secondaryLabel = {
-                        Text(
-                            "${g.minute}' · ${entry.scoreAfter}$assist",
-                            color = if (isUs) WinText else Color(0xFFFFB4AE),
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (isUs) Color(0xFF174A32) else Color(0xFF4B1D24))
+                        .clickable { onDelete(g.id) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text("${if (isUs) "⚽" else "🥅"} $title", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${g.minute}' · ${entry.scoreAfter}$assist", color = if (isUs) WinText else Color(0xFFFFB4AE), fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
         item {
             Spacer(Modifier.height(4.dp))
-            CompactChip(onClick = onClose, label = { Text("← Retour", fontSize = 11.sp) })
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(CardBg)
+                    .clickable { onClose() }
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Text("← Retour", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
@@ -1042,26 +1180,29 @@ private fun PlayerPickerOverlay(
     tagFor: (Player) -> String?,
     topAction: Pair<String, () -> Unit>?,
     onPick: (Player) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    cancelLabel: String = "Annuler"
 ) {
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
+    val listState = rememberLazyListState()
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
-    ScalingLazyColumn(
+    LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .background(BgDeep),
-        autoCentering = null,
-        flingBehavior = ScrollableDefaults.flingBehavior(),
-        rotaryScrollableBehavior = RotaryScrollableDefaults.behavior(listState),
-        contentPadding = PaddingValues(top = 28.dp, bottom = 36.dp, start = 14.dp, end = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            .background(BgDeep)
+            .rotaryScrollable(RotaryScrollableDefaults.behavior(listState), focusRequester)
+            .focusable(),
+        contentPadding = PaddingValues(top = 24.dp, bottom = 32.dp, start = 16.dp, end = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         item {
             Text(
                 title,
                 color = UsdfGold,
-                fontSize = 12.sp,
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.ExtraBold,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
@@ -1070,56 +1211,68 @@ private fun PlayerPickerOverlay(
         }
         topAction?.let { (lbl, act) ->
             item {
-                CompactChip(
-                    onClick = act,
-                    label = { Text(lbl, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                    colors = ChipDefaults.primaryChipColors(backgroundColor = Color(0xFF2B4C7E))
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0xFF2B4C7E))
+                        .clickable { act() }
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                ) {
+                    Text(lbl, color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
         items(players, key = { it.id }) { p ->
             val tag = tagFor(p)
-            Chip(
-                onClick = { onPick(p) },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ChipDefaults.secondaryChipColors(backgroundColor = CardBg),
-                label = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(36.dp)
+                    .clip(CircleShape)
+                    .background(CardBg)
+                    .clickable { onPick(p) }
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (p.numero.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier.size(20.dp).clip(CircleShape).background(UsdfGold),
+                        contentAlignment = Alignment.Center
                     ) {
-                        if (p.numero.isNotEmpty()) {
-                            Box(
-                                modifier = Modifier.size(22.dp).clip(CircleShape).background(UsdfGold),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(p.numero, color = BgDeep, fontSize = 10.sp, fontWeight = FontWeight.Black)
-                            }
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        Text(
-                            p.nom,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (tag != null) {
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                tag,
-                                color = if (tag == "GB" || tag == "ACTUEL") UsdfGold else Muted,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        Text(p.numero, color = BgDeep, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
                     }
+                    Spacer(Modifier.width(7.dp))
                 }
-            )
+                Text(
+                    p.nom,
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (tag != null) {
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        tag,
+                        color = if (tag == "GB" || tag == "ACTUEL") UsdfGold else Muted,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
         item {
-            CompactChip(onClick = onCancel, label = { Text("Annuler", fontSize = 10.sp) })
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(CardBg)
+                    .clickable { onCancel() }
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Text(cancelLabel, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }

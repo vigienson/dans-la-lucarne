@@ -116,6 +116,7 @@ class ApiClient(private val apiUrl: String) {
                         type = o.optString("type", ""),
                         titre = o.optString("titre", ""),
                         date = o.optString("date", ""),
+                        heure = o.optString("heure", ""),
                         mitemps = o.optString("mitemps", ""),
                         statut = o.optString("statut", "")
                     )
@@ -132,6 +133,8 @@ class ApiClient(private val apiUrl: String) {
                         ?: o.optString("chrono", "").takeIf { it.startsWith("{") }?.let { runCatching { JSONObject(it) }.getOrNull() }
                     val cObj = o.optJSONObject("compo")
                         ?: o.optString("compo", "").takeIf { it.startsWith("{") }?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    val tObj = o.optJSONObject("tab")
+                        ?: o.optString("tab", "").takeIf { it.startsWith("{") }?.let { runCatching { JSONObject(it) }.getOrNull() }
                     matches[id] = MatchRow(
                         id = id,
                         rencontre = o.optString("rencontre", ""),
@@ -144,6 +147,7 @@ class ApiClient(private val apiUrl: String) {
                         butsPour = o.optInt("butsPour", 0),
                         butsContre = o.optInt("butsContre", 0),
                         compo = Compo.fromJson(cObj),
+                        tab = TabState.fromJson(tObj),
                         creeLe = o.optString("creeLe", "")
                     )
                 }

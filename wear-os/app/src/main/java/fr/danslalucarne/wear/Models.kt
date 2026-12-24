@@ -25,6 +25,7 @@ data class EventRow(
     val type: String,
     val titre: String,
     val date: String,
+    val heure: String = "",
     val mitemps: String,
     val statut: String
 )
@@ -168,6 +169,65 @@ data class Compo(
     }
 }
 
+data class TabShot(
+    val camp: String, // "nous" | "eux"
+    val tireur: String = "",
+    val gardien: String = "",
+    val ok: Boolean,
+    val r: Int = 1
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("camp", camp)
+        put("tireur", tireur)
+        if (gardien.isNotEmpty()) put("gardien", gardien)
+        put("ok", ok)
+        put("r", r)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): TabShot = TabShot(
+            camp = o.optString("camp", "nous"),
+            tireur = o.optString("tireur", ""),
+            gardien = o.optString("gardien", ""),
+            ok = o.optBoolean("ok", false),
+            r = o.optInt("r", 1)
+        )
+    }
+}
+
+data class TabState(
+    val nous: Int = 0,
+    val eux: Int = 0,
+    val n: Int = 3,
+    val first: String = "nous",
+    val tirs: List<TabShot> = emptyList()
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("nous", nous)
+        put("eux", eux)
+        put("n", n)
+        put("first", first)
+        put("tirs", JSONArray().apply { tirs.forEach { put(it.toJson()) } })
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject?): TabState? {
+            if (o == null) return null
+            val list = mutableListOf<TabShot>()
+            o.optJSONArray("tirs")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { list += TabShot.fromJson(it) }
+                }
+            }
+            val nVal = o.optInt("n", 3).coerceAtLeast(1)
+            val nousVal = if (list.isNotEmpty()) list.count { it.camp == "nous" && it.ok } else o.optInt("nous", 0)
+            val euxVal = if (list.isNotEmpty()) list.count { it.camp == "eux" && it.ok } else o.optInt("eux", 0)
+            val firstVal = if (o.optString("first", "nous") == "eux") "eux" else "nous"
+            return TabState(nous = nousVal, eux = euxVal, n = nVal, first = firstVal, tirs = list)
+        }
+    }
+}
+
 data class MatchRow(
     val id: String,
     val rencontre: String,
@@ -180,6 +240,7 @@ data class MatchRow(
     val butsPour: Int,
     val butsContre: Int,
     val compo: Compo,
+    val tab: TabState? = null,
     val creeLe: String
 )
 
