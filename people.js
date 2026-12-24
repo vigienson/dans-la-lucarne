@@ -898,8 +898,12 @@ async function refreshCapsulePreview(sid) {
 SCREENS.capsule = p => {
   const sid = p.sid || PAL.sid || reg('saison'), opt = capOpts();
   const S = (sid !== '*' && DB.Saisons[sid]) || curSeason() || {};
+  const minM = capsuleMinMatches();
   let h = topBar('Capsule souvenir', [S.club, S.categorie, sid === '*' ? 'Carrière' : S.libelle].filter(Boolean).join(' · '), { back: true });
   h += '<div class="main">';
+  if (isAdmin()) {
+    h += '<p class="mu" style="margin:0;font-size:12px;text-align:center">Seuil joueurs affichés : <b>≥ ' + minM + ' match' + (minM > 1 ? 's' : '') + '</b> (réglable dans <b>Réglages</b>).</p>';
+  }
   h += '<div class="card" style="gap:10px">' +
     '<div class="seg" style="padding:3px">' +
     '<button type="button" class="' + (opt.fmt === 'a4' ? 'on' : '') + '" data-a="capOpt" data-k="fmt" data-v="a4">📄 Poster A4 (PDF)</button>' +
@@ -1283,7 +1287,14 @@ SCREENS.settings = () => {
   h += pushSettingsCard(true);
   h += '<div class="card"><p class="lbl">Club</p><div class="row">' + (lg ? '<img src="' + lg + '" alt="" style="width:50px;height:50px;object-fit:contain">' : '') + '<div style="flex:1"><div class="cd" style="font-size:20px">' + esc(S.club) + '</div><p class="mu">' + esc([S.abrev, S.categorie].filter(Boolean).join(' · ')) + '</p></div><span class="sw" style="background:var(--c1)"></span><span class="sw" style="background:var(--c2)"></span></div>' +
     '<button type="button" class="btn2" data-a="go" data-s="setup" data-p=\'{"edit":1}\'>Modifier ou changer de club</button><p class="mu">Logo, couleurs, nom et abréviation de la saison en cours. Les saisons passées gardent leur logo dans le Palmarès.</p></div>';
+  const capMin = capsuleMinMatches();
   h += '<div class="card"><p class="lbl">Saison</p><div class="lbl-row"><span class="cd" style="font-size:22px">' + esc(S.libelle) + '</span><span style="font-size:13px;font-weight:700;color:var(--win)">En cours</span></div><p class="mu">' + st.mj + ' matchs · ' + eventsOf(S.id).length + ' rencontres</p><button type="button" class="btn" data-a="go" data-s="endSeason">Archiver et démarrer la saison suivante</button></div>';
+  h += '<div class="card" style="gap:8px"><div class="lbl-row"><p class="lbl" style="margin:0">🏆 Capsule souvenir · seuil joueurs</p><b style="color:var(--c2);font-size:13px">≥ ' + capMin + ' m.</b></div>' +
+    '<p class="mu" style="margin:0;font-size:12.5px">Nombre minimum de matchs joués pour apparaître sur le poster souvenir (partagé pour toute l\'équipe).</p>' +
+    '<div class="row" style="gap:6px;flex-wrap:wrap">' +
+    [0, 5, 10, 15, 20].map(k => '<button type="button" class="chip' + (capMin === k ? ' on' : '') + '" style="min-height:32px;padding:0 11px;font-size:12.5px" data-a="capMinSet" data-v="' + k + '">' + (k === 0 ? 'Tous' : '≥ ' + k) + '</button>').join('') +
+    '<input id="rgCapMin" type="number" inputmode="numeric" min="0" max="100" value="' + capMin + '" class="inp" style="width:72px;height:34px;text-align:center;margin-left:auto" aria-label="Seuil personnalisé">' +
+    '</div></div>';
   h += '<div class="card"><p class="lbl">Données</p><div class="row"><span id="syncDot" class="syncdot ' + syncState() + '"></span><div style="flex:1"><div style="font-weight:600">Google Sheet · enregistrement automatique</div><p class="mu" id="syncTxt">' + esc(syncText()) + '</p></div></div>' +
     (REJECTED.length ? '<div style="background:#2A1416;border:1px solid #5A2A2A;border-radius:12px;padding:10px 12px"><b style="color:#FF8F86">' + REJECTED.length + ' modification(s) refusée(s) par le Google Sheet</b><p class="mu">' + esc(REJECTED[REJECTED.length - 1].err) + '</p><div class="row" style="margin-top:8px"><button type="button" class="btn2" data-a="rejRetry">Réessayer</button><button type="button" class="btn2" data-a="rejDrop">Ignorer</button></div></div>' : '') +
     '<button type="button" class="btn2" data-a="diag">Tester la connexion</button>' +
@@ -1295,7 +1306,26 @@ SCREENS.settings = () => {
     (nProp ? '<button type="button" class="btn2" data-a="go" data-s="props" style="color:#FFC46B">' + nProp + ' photo' + (nProp > 1 ? 's proposées' : ' proposée') + ' à valider</button>' : '') + '</div>';
   h += '<div class="card"><p class="lbl">Ce téléphone</p><p class="mu">Connecté en administrateur' + (ME && ME.nom && ME.id ? ' (' + esc(ME.nom) + ')' : '') + '.</p><button type="button" class="btn2" data-a="accOut">Se déconnecter de ce téléphone</button></div>';
   h += '</div>';
-  return { html: h, tab: 'settings', after: bindDisplayToggles };
+  return {
+    html: h, tab: 'settings', after: () => {
+      bindDisplayToggles();
+      const ci = $('#rgCapMin');
+      if (ci) ci.onchange = () => {
+        const v = Math.max(0, Math.min(100, parseInt(ci.value, 10) || 0));
+        ci.value = String(v);
+        commit([put('Reglages', { id: 'capsule_min_m', valeur: String(v) })]);
+        toast('Seuil Capsule enregistré : ≥ ' + v + ' match' + (v > 1 ? 's' : ''));
+        render();
+      };
+    }
+  };
+};
+ACT.capMinSet = (el, d) => {
+  if (!isAdmin()) return;
+  const v = Math.max(0, parseInt(d.v, 10) || 0);
+  commit([put('Reglages', { id: 'capsule_min_m', valeur: String(v) })]);
+  toast('Seuil Capsule enregistré : ' + (v === 0 ? 'tous les joueurs' : '≥ ' + v + ' matchs'));
+  render();
 };
 /* V4 : écran admin des 4 thèmes saisonniers (repris de FUT 5V5) */
 SCREENS.themes = () => {

@@ -1,6 +1,6 @@
 /* Dans la Lucarne : données, synchronisation avec le Google Sheet, outils communs */
 'use strict';
-const VERSION_APP = '6.7.1';
+const VERSION_APP = '6.7.2';
 const API_URL = ((window.PFT_CONFIG || {}).apiUrl || '').trim();
 const TABLES = ['Reglages', 'Saisons', 'Joueurs', 'Rencontres', 'Matchs', 'Buts', 'Images', 'Parents', 'Propositions'];
 
@@ -1342,7 +1342,13 @@ function playerProgression(pid, sid) {
   });
 }
 
-/* ---------- V6.3 : données complètes de la Capsule / Poster souvenir de fin de saison ---------- */
+/* ---------- V6.3 / V6.7.2 : données complètes de la Capsule / Poster souvenir de fin de saison ---------- */
+function capsuleMinMatches() {
+  const raw = reg('capsule_min_m');
+  if (raw === '' || raw == null) return 10;
+  const n = parseInt(raw, 10);
+  return isNaN(n) || n < 0 ? 10 : n;
+}
 function seasonCapsuleData(sid) {
   const S = (sid !== '*' && DB.Saisons[sid]) || curSeason() || {};
   const A = teamAnalytics(sid, 'all');
@@ -1351,7 +1357,8 @@ function seasonCapsuleData(sid) {
   const ids = new Set();
   if (sid === '*') seasons().forEach(s => (s.effectif || []).forEach(id => ids.add(id)));
   else (S.effectif || []).forEach(id => ids.add(id));
-  const players = Array.from(ids).map(player).filter(Boolean).map(pl => {
+  const minM = capsuleMinMatches();
+  const allPlayers = Array.from(ids).map(player).filter(Boolean).map(pl => {
     const st = stats(sid, pl.id), gk = gkStats(sid, pl.id), pr = playerProgression(pl.id, sid);
     let tag = '⭐ Toujours présent';
     if (gk.cs >= 3 && (pl.poste === 'GB' || gk.gm >= 10)) tag = '🧤 Le Mur (' + gk.cs + ' CS)';
@@ -1370,6 +1377,8 @@ function seasonCapsuleData(sid) {
       mj: st.mj, b: st.b, pd: st.pd, gkCs: gk.cs, tag
     };
   }).sort((a, b) => (b.mj - a.mj) || (b.b + b.pd - (a.b + a.pd)) || a.nom.localeCompare(b.nom));
+  const players = allPlayers.filter(pl => pl.mj >= minM);
+  const excludedCount = allPlayers.length - players.length;
 
   /* Moments forts positifs (max 4) */
   const moments = [];
