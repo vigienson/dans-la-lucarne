@@ -446,6 +446,16 @@ function resumeStats(pid, sid, opts) {
         return '<button type="button" class="fpill ' + res + '" data-a="openMatch" data-id="' + r.m.id + '" title="vs ' + esc(r.m.adversaire || '?') + '"><span>' + res + '</span><span style="opacity:.85">' + sc.p + '-' + sc.c + '</span>' + (r.x.b ? '<span>⚽' + (r.x.b > 1 ? r.x.b : '') + '</span>' : '') + (r.x.pd ? '<span>👟' + (r.x.pd > 1 ? r.x.pd : '') + '</span>' : '') + '</button>';
       }).join('') + '</div></div>';
   }
+  /* V6.6 : encart Tirs au but (si le joueur en a tiré au moins 1) */
+  const pen = playerPenStats(pid, sid);
+  if (pen.tirs > 0) {
+    h += '<div class="card" style="gap:8px"><div class="lbl-row"><p class="lbl" style="margin:0">🎯 Tirs au but</p><b style="color:var(--c2);font-size:13px">' + pen.pct + ' % réussite</b></div>' +
+      '<div class="sgrid" style="grid-template-columns:repeat(4,minmax(0,1fr))">' +
+      '<div class="si"><b style="font-size:22px">' + pen.tirs + '</b><span>tiré' + (pen.tirs > 1 ? 's' : '') + '</span></div>' +
+      '<div class="si"><b style="font-size:22px;color:var(--win)">' + pen.marques + '</b><span>marqué' + (pen.marques > 1 ? 's' : '') + '</span></div>' +
+      '<div class="si"><b style="font-size:22px;color:var(--loss)">' + pen.rates + '</b><span>raté' + (pen.rates > 1 ? 's' : '') + '</span></div>' +
+      '<div class="si"><b style="font-size:22px;color:var(--c2)">' + pen.pct + '%</b><span>conv.</span></div></div></div>';
+  }
   /* V4.6 : encart Statistiques Gardien (si le joueur a gardé les cages au moins une fois) */
   const gk = gkStats(sid, pid);
   if (gk.gm > 0) {
@@ -788,6 +798,26 @@ function teamStatsHtml(sid) {
         '<span class="h2h-pills"><b class="v">' + c.v + 'V</b><b class="n">' + c.n + 'N</b><b class="d">' + c.d + 'D</b><span class="mu" style="font-size:12.5px">' + c.bp + '–' + c.bc + '</span></span></div>').join('') + '</div>';
   }
 
+  /* V6.6 : Tirs au but équipe & joueurs */
+  const PS = penaltyStats(sid, PAL.stCat || 'all');
+  if (PS.matches > 0) {
+    h += '<div class="card" style="gap:9px"><div class="lbl-row"><p class="lbl" style="margin:0">🎯 Tirs au but</p><span class="mu" style="font-size:12px">' + plural(PS.matches, 'séance', 'séances') + ' · <b class="win">' + PS.gagnes + 'G</b> <b class="loss">' + PS.perdus + 'P</b></span></div>';
+    if (PS.tirs > 0) {
+      h += '<div class="sgrid" style="grid-template-columns:repeat(4,minmax(0,1fr))">' +
+        '<div class="si"><b style="font-size:22px">' + PS.tirs + '</b><span>tiré' + (PS.tirs > 1 ? 's' : '') + '</span></div>' +
+        '<div class="si"><b style="font-size:22px;color:var(--win)">' + PS.marques + '</b><span>marqué' + (PS.marques > 1 ? 's' : '') + '</span></div>' +
+        '<div class="si"><b style="font-size:22px;color:var(--loss)">' + PS.rates + '</b><span>raté' + (PS.rates > 1 ? 's' : '') + '</span></div>' +
+        '<div class="si"><b style="font-size:22px;color:var(--c2)">' + PS.pct + '%</b><span>conv.</span></div></div>';
+      if (PS.list.length) {
+        h += '<div style="display:flex;flex-direction:column;gap:4px">' + PS.list.map(j =>
+          '<div class="st-cat-row"><span style="flex:1"><b>' + esc(pname(j.id)) + '</b></span><span class="mu" style="font-size:12.5px"><b class="win">' + j.marques + '</b>/' + j.tirs + ' (' + j.pct + ' %)</span></div>'
+        ).join('') + '</div>';
+      }
+    } else {
+      h += '<p class="mu" style="margin:0;font-size:12.5px">Détail des tireurs disponible à partir de la V6.6.</p>';
+    }
+    h += '</div>';
+  }
   /* Top duos décisifs */
   if (A.duos.length) {
     h += '<div class="card" style="gap:7px"><p class="lbl" style="margin:0">🤝 Meilleurs duos (passe → but)</p>' +

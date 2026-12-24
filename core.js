@@ -1,6 +1,6 @@
 /* Dans la Lucarne : données, synchronisation avec le Google Sheet, outils communs */
 'use strict';
-const VERSION_APP = '6.3';
+const VERSION_APP = '6.6';
 const API_URL = ((window.PFT_CONFIG || {}).apiUrl || '').trim();
 const TABLES = ['Reglages', 'Saisons', 'Joueurs', 'Rencontres', 'Matchs', 'Buts', 'Images', 'Parents', 'Propositions'];
 
@@ -615,8 +615,122 @@ function roster(sid) {
 function score(m) {
   return memo('sc|' + m.id, () => { let p = 0, c = 0; goalsOf(m.id).forEach(g => g.camp === 'eux' ? c++ : p++); return { p, c }; });
 }
-function result(m) { const s = score(m); return s.p > s.c ? 'V' : s.p < s.c ? 'D' : 'N'; }
+function result(m) {
+  const s = score(m);
+  if (s.p !== s.c) return s.p > s.c ? 'V' : 'D';
+  if (m.tab && m.tab.nous != null && m.tab.eux != null) {
+    const tn = num(m.tab.nous), te = num(m.tab.eux);
+    if (tn !== te) return tn > te ? 'V' : 'D';
+  }
+  return 'N';
+}
 function wonKO(m) { const s = score(m); if (s.p !== s.c) return s.p > s.c; return !!(m.tab && num(m.tab.nous) > num(m.tab.eux)); }
+
+/* ---------- V6.6 : Tirs au but (TAB) — normalisation, logique mort subite & stats ---------- */
+function tabNormalize(tab, fallbackN) {
+  if (!tab || (tab.nous == null && tab.eux == null && (!tab.tirs || !tab.tirs.length))) return null;
+  const tirs = Array.isArray(tab.tirs) ? tab.tirs.filter(x => x && (x.camp === 'nous' || x.camp === 'eux')).map(x => ({
+    camp: x.camp,
+    tireur: x.tireur || '',
+    ok: !!x.ok,
+    r: num(x.r) || 1
+  })) : [];
+  let nous = num(tab.nous), eux = num(tab.eux);
+  if (tirs.length) {
+    nous = tirs.filter(x => x.camp === 'nous' && x.ok).length;
+    eux = tirs.filter(x => x.camp === 'eux' && x.ok).length;
+  }
+  const n = Math.max(1, num(tab.n) || fallbackN || 3);
+  const first = tab.first === 'eux' ? 'eux' : 'nous';
+  return { nous, eux, n, first, tirs };
+}
+function tabDefaultN(m) {
+  const e = m && DB.Rencontres[m.rencontre] || {};
+  const fmt = String((m && m.format) || e.format || '5');
+  return fmt === '5' ? 3 : 5;
+}
+function tabStatsOf(tab, fallbackN) {
+  const T = tabNormalize(tab, fallbackN) || { nous: 0, eux: 0, n: fallbackN || 3, first: 'nous', tirs: [] };
+  const us = T.tirs.filter(x => x.camp === 'nous');
+  const op = T.tirs.filter(x => x.camp === 'eux');
+  const usC = us.length, opC = op.length;
+  const remUs = Math.max(0, T.n - usC), remOp = Math.max(0, T.n - opC);
+  let clinch = null;
+  if (usC <= T.n && opC <= T.n) {
+    if (T.nous > T.eux + remOp) clinch = 'V';
+    else if (T.eux > T.nous + remUs) clinch = 'D';
+    else if (usC === T.n && opC === T.n && T.nous !== T.eux) clinch = T.nous > T.eux ? 'V' : 'D';
+  }
+  if (!clinch && usC === opC && usC >= T.n && T.nous !== T.eux) {
+    clinch = T.nous > T.eux ? 'V' : 'D';
+  }
+  const suddenDeath = (usC >= T.n && opC >= T.n && T.nous === T.eux) || usC > T.n || opC > T.n;
+  const nextCamp = usC === opC ? T.first : (usC < opC ? 'nous' : 'eux');
+  const nextRound = Math.max(usC, opC) === Math.min(usC, opC) ? usC + 1 : Math.max(usC, opC);
+  return { ...T, us, op, usC, opC, remUs, remOp, clinch, suddenDeath, nextCamp, nextRound };
+}
+function tabSummaryHtml(m) {
+  const T = tabNormalize(m && m.tab, tabDefaultN(m));
+  if (!T) return '';
+  const S = curSeason() || {};
+  const won = T.nous > T.eux, lost = T.nous < T.eux;
+  let h = '<div class="card tab-card"><div class="lbl-row"><p class="lbl" style="margin:0">🎯 Séance de tirs au but</p><b class="' + (won ? 'win' : lost ? 'loss' : 'draw') + '" style="font-size:15px">' + T.nous + ' – ' + T.eux + '</b></div>';
+  if (T.tirs.length) {
+    const us = T.tirs.filter(x => x.camp === 'nous');
+    const op = T.tirs.filter(x => x.camp === 'eux');
+    const rounds = Math.max(T.n, us.length, op.length);
+    const dot = x => x ? (x.ok ? '<i class="tab-dot ok" title="But">✓</i>' : '<i class="tab-dot ko" title="Arrêt / raté">✕</i>') : '<i class="tab-dot">·</i>';
+    h += '<div class="tab-dots-grid">';
+    h += '<div class="tab-dots-row"><span class="tab-side">' + esc(S.abrev || 'NOUS') + '</span><span class="tab-dots">' + Array.from({ length: rounds }, (_, i) => dot(us[i])).join('') + '</span><b>' + T.nous + '</b></div>';
+    h += '<div class="tab-dots-row"><span class="tab-side">' + esc(advAbbr(m.adversaire)) + '</span><span class="tab-dots">' + Array.from({ length: rounds }, (_, i) => dot(op[i])).join('') + '</span><b>' + T.eux + '</b></div>';
+    h += '</div>';
+    if (us.some(x => x.tireur)) {
+      h += '<div class="tab-shots-list">' + us.map((x, i) => '<span class="tab-shot-pill ' + (x.ok ? 'ok' : 'ko') + '">' + (i + 1) + '. ' + esc(x.tireur ? pname(x.tireur) : 'Tireur') + ' ' + (x.ok ? '⚽' : '🧤') + '</span>').join('') + '</div>';
+    }
+  } else {
+    h += '<p class="mu" style="margin:0;font-size:12.5px">Score saisi manuellement (' + esc(S.abrev || 'Nous') + ' ' + T.nous + ' – ' + T.eux + ' ' + esc(m.adversaire) + ').</p>';
+  }
+  h += '</div>';
+  return h;
+}
+function penaltyStats(sid, catFilter) {
+  const res = { matches: 0, gagnes: 0, perdus: 0, tirs: 0, marques: 0, rates: 0, pct: 0, joueurs: {} };
+  const all = sid === '*' ? Object.values(DB.Saisons).flatMap(s => eventsOf(s.id)) : eventsOf(sid || reg('saison'));
+  all.forEach(e => {
+    if (!e || !TYPE_LBL[e.type]) return;
+    matchesOf(e.id).filter(isDone).forEach(m => {
+      if (catFilter && catFilter !== 'all') {
+        const c = matchCatOf(m);
+        if (catFilter === 'noint' && c === 'INT') return;
+        if (catFilter !== 'noint' && c !== catFilter) return;
+      }
+      const T = tabNormalize(m.tab, tabDefaultN(m));
+      if (!T) return;
+      res.matches++;
+      if (T.nous > T.eux) res.gagnes++;
+      else if (T.nous < T.eux) res.perdus++;
+      T.tirs.filter(x => x.camp === 'nous').forEach(x => {
+        res.tirs++;
+        if (x.ok) res.marques++; else res.rates++;
+        if (x.tireur) {
+          const j = res.joueurs[x.tireur] || (res.joueurs[x.tireur] = { id: x.tireur, tirs: 0, marques: 0, rates: 0 });
+          j.tirs++;
+          if (x.ok) j.marques++; else j.rates++;
+        }
+      });
+    });
+  });
+  res.pct = res.tirs ? Math.round(res.marques / res.tirs * 100) : 0;
+  res.list = Object.values(res.joueurs).map(j => ({ ...j, pct: j.tirs ? Math.round(j.marques / j.tirs * 100) : 0 }))
+    .sort((a, b) => b.marques - a.marques || b.pct - a.pct || b.tirs - a.tirs);
+  return res;
+}
+function playerPenStats(pid, sid) {
+  const ps = penaltyStats(sid);
+  const j = ps.joueurs[pid];
+  if (!j) return { tirs: 0, marques: 0, rates: 0, pct: 0 };
+  return { ...j, pct: j.tirs ? Math.round(j.marques / j.tirs * 100) : 0 };
+}
 const RCLS = { V: 'win', N: 'draw', D: 'loss' };
 /* « 2V 1N 0D » : victoires en vert, nuls en blanc, défaites en rouge */
 const vnd = (v, n, d, sep) => '<span class="win">' + v + 'V</span>' + (sep || ' ') + '<span class="draw">' + n + 'N</span>' + (sep || ' ') + '<span class="loss">' + d + 'D</span>';

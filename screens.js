@@ -1378,6 +1378,8 @@ SCREENS.live = p => {
   h += '<div class="ev" style="cursor:default"><span class="min">0\'</span><span class="mu">Coup d\'envoi</span></div></div>';
   h += '<div class="row"><button type="button" class="btn2" data-a="go" data-s="compo" data-p=\'{"mid":"' + m.id + '"}\'>Composition</button>' + (!done ? '<button type="button" class="btn2" data-a="openLiveScore" data-id="' + m.id + '">👁️ Score en direct</button>' : '') + '<button type="button" class="btn2" style="flex:none;width:auto" data-a="editMatch" aria-label="Modifier le match">' + ICON.edit + '</button></div>';
   const lastHalf = cfg.n === 1 || c.half === 2;
+  const tabCur = tabNormalize(m.tab, tabDefaultN(m));
+  h += '<button type="button" class="btn2" data-a="lTab" style="border-color:rgba(var(--c2-rgb),.45)">' + (tabCur ? '🎯 Tirs au but · ' + tabCur.nous + '–' + tabCur.eux : '🎯 Tirs au but (égalité)') + '</button>';
   h += done ? '<button type="button" class="btn" data-a="lDone">Enregistrer</button>' : '<button type="button" class="' + (over && lastHalf ? 'btn' : 'btn2 danger') + '" data-a="lFinish">Fin du match</button>';
   h += '</div>';
   return { html: h, after: () => {
@@ -1558,17 +1560,185 @@ function finishFields(m, tab) {
   if (c.start && !c.end) c.end = c.paused || Date.now();
   return { id: m.id, statut: 'termine', chrono: c, butsPour: s.p, butsContre: s.c, tab: tab || m.tab || null };
 }
+ACT.lTab = () => {
+  const m = DB.Matchs[cur().p.mid]; if (!m) return;
+  go('tab', { mid: m.id, finish: false });
+};
 ACT.lFinish = async () => {
   const m = DB.Matchs[cur().p.mid], e = DB.Rencontres[m.rencontre] || {}, s = score(m);
-  if (e.type === 'tournoi' && truthy(e.tab) && isKO(phaseBase(m.phase)) && s.p === s.c) return tabSheet(m);
-  if (!await confirmBox('Fin du match ?', 'Score final : ' + s.p + ' – ' + s.c, 'Terminer')) { render(); return; }
-  endMatch(m, null);
+  if (s.p === s.c && !tabNormalize(m.tab)) {
+    if (e.type === 'tournoi' && truthy(e.tab) && isKO(phaseBase(m.phase))) {
+      go('tab', { mid: m.id, finish: true });
+      return;
+    }
+    return tiedChoiceSheet(m);
+  }
+  const T = tabNormalize(m.tab);
+  const sub = T ? 'Score : ' + s.p + ' – ' + s.c + ' (TAB ' + T.nous + ' – ' + T.eux + ')' : 'Score final : ' + s.p + ' – ' + s.c;
+  if (!await confirmBox('Fin du match ?', sub, 'Terminer')) { render(); return; }
+  endMatch(m, T || null);
 };
-function tabSheet(m) {
-  const S = curSeason() || {};
-  openSheet('<h2>Égalité : tirs au but</h2><p class="mu">Score de la séance de tirs au but (laisser vide s\'il n\'y en a pas eu).</p><div class="row"><div class="field" style="flex:1"><label for="tbN">' + esc(S.abrev || 'Nous') + '</label><input id="tbN" type="number" inputmode="numeric" class="inp" min="0"></div><div class="field" style="flex:1"><label for="tbE">' + esc(m.adversaire) + '</label><input id="tbE" type="number" inputmode="numeric" class="inp" min="0"></div></div><div class="row"><button type="button" class="btn2" data-a="sheetClose">Annuler</button><button type="button" class="btn" id="tbOk">Terminer le match</button></div>');
-  $('#tbOk').onclick = () => { const a = $('#tbN').value, b = $('#tbE').value; $('#sheet').hidden = true; endMatch(m, a !== '' && b !== '' ? { nous: +a, eux: +b } : null); };
+function tiedChoiceSheet(m) {
+  const s = score(m);
+  openSheet('<h2>Égalité (' + s.p + ' – ' + s.c + ')</h2><p class="mu">Ce match est à égalité. Souhaites-tu le départager aux tirs au but ou enregistrer un match nul ?</p>' +
+    '<div class="col" style="gap:8px;margin-top:8px">' +
+    '<button type="button" class="btn" id="tcTab">🎯 Lancer les tirs au but</button>' +
+    '<button type="button" class="btn2" id="tcDraw">Terminer en match nul</button>' +
+    '<button type="button" class="btn2" data-a="sheetClose">Annuler</button></div>');
+  $('#tcTab').onclick = () => { $('#sheet').hidden = true; go('tab', { mid: m.id, finish: true }); };
+  $('#tcDraw').onclick = () => { $('#sheet').hidden = true; endMatch(m, null); };
 }
+
+/* ---------- V6.6 : Écran interactif « Tirs au but » (TAB) ---------- */
+let TAB_PICK = '';
+SCREENS.tab = p => {
+  const m = DB.Matchs[p.mid]; if (!m) return SCREENS.home({});
+  const e = DB.Rencontres[m.rencontre] || {}, S = curSeason() || {};
+  const defN = tabDefaultN(m);
+  const raw = tabNormalize(m.tab, defN);
+  const T = tabStatsOf(raw || { nous: 0, eux: 0, n: p.n || defN, first: p.first || 'nous', tirs: [] }, defN);
+  const started = !!raw;
+  const finishMode = !!p.finish;
+  const ps = matchPlayers(m);
+  const allSquad = ps.length ? ps : roster(e.saison || reg('saison'));
+  const usedIds = new Set(T.us.map(x => x.tireur).filter(Boolean));
+  const availIds = allSquad.filter(x => !usedIds.has(x.id));
+  const orderedShooters = [...availIds, ...allSquad.filter(x => usedIds.has(x.id))];
+
+  let h = topBar('🎯 Tirs au but', 'vs ' + (m.adversaire || '?') + ' · ' + (score(m).p + '–' + score(m).c), { back: true });
+  h += '<div class="main">';
+
+  /* Scoreboard TAB + indicateurs de rondes */
+  const rounds = Math.max(T.n, T.us.length, T.op.length);
+  const dot = x => x ? (x.ok ? '<i class="tab-dot ok">✓</i>' : '<i class="tab-dot ko">✕</i>') : '<i class="tab-dot">·</i>';
+  h += '<div class="card tab-hero">' +
+    '<div class="tab-score-row"><div><small>' + esc(S.abrev || 'NOUS') + '</small><b>' + T.nous + '</b></div>' +
+    '<span class="tab-sep">–</span>' +
+    '<div><small>' + esc(advAbbr(m.adversaire)) + '</small><b>' + T.eux + '</b></div></div>' +
+    '<div class="tab-dots-grid" style="margin-top:8px">' +
+    '<div class="tab-dots-row"><span class="tab-side">' + esc(S.abrev || 'NOUS') + '</span><span class="tab-dots">' + Array.from({ length: rounds }, (_, i) => dot(T.us[i])).join('') + '</span></div>' +
+    '<div class="tab-dots-row"><span class="tab-side">' + esc(advAbbr(m.adversaire)) + '</span><span class="tab-dots">' + Array.from({ length: rounds }, (_, i) => dot(T.op[i])).join('') + '</span></div>' +
+    '</div>' +
+    (T.suddenDeath ? '<div class="tab-pill-sd">⚡ Mort subite</div>' : '') +
+    (T.clinch ? '<div class="tab-pill-end ' + (T.clinch === 'V' ? 'win' : 'loss') + '">' + (T.clinch === 'V' ? '🏆 Victoire ' + esc(S.abrev || 'NOUS') + ' !' : 'Fin de séance : défaite') + '</div>' : '') +
+    '</div>';
+
+  /* Étape 1 : paramétrage avant le 1er tir */
+  if (!started || p.cfg) {
+    const selN = num(p.n || (raw && raw.n) || defN);
+    const selFirst = p.first || (raw && raw.first) || 'nous';
+    h += '<div class="card" style="gap:10px">' +
+      '<p class="lbl" style="margin:0">Nombre de tireurs prévus</p>' +
+      '<div class="seg">' + [3, 4, 5].map(k => '<button type="button" class="' + (selN === k ? 'on' : '') + '" data-a="tabSetN" data-n="' + k + '">' + k + ' tireurs</button>').join('') + '</div>' +
+      '<p class="lbl" style="margin:6px 0 0">Qui tire en premier ?</p>' +
+      '<div class="seg"><button type="button" class="' + (selFirst === 'nous' ? 'on' : '') + '" data-a="tabSetFirst" data-f="nous">' + esc(S.abrev || 'Nous') + '</button><button type="button" class="' + (selFirst === 'eux' ? 'on' : '') + '" data-a="tabSetFirst" data-f="eux">' + esc(advAbbr(m.adversaire)) + '</button></div>' +
+      '<button type="button" class="btn" data-a="tabStart">▶️ ' + (started ? 'Enregistrer les réglages' : 'Démarrer la séance') + '</button>' +
+      '</div>';
+    if (started) h += '<button type="button" class="btn2 danger" data-a="tabClear">Supprimer cette séance</button>';
+  } else {
+    /* Saisie du tir en cours */
+    if (!T.clinch) {
+      if (T.nextCamp === 'nous') {
+        const picked = TAB_PICK && allSquad.some(x => x.id === TAB_PICK) ? TAB_PICK : '';
+        h += '<div class="card" style="gap:10px">' +
+          '<div class="lbl-row"><p class="lbl" style="margin:0">🎯 Tir #' + T.nextRound + ' · ' + esc(S.abrev || 'NOUS') + '</p><span class="mu" style="font-size:12px">' + (picked ? 'Tireur : <b>' + esc(pname(picked)) + '</b>' : 'Choisir le tireur') + '</span></div>' +
+          '<div class="tab-shooters">' + orderedShooters.map(pl => {
+            const isUsed = usedIds.has(pl.id), isSel = picked === pl.id;
+            return '<button type="button" class="tab-shooter' + (isSel ? ' on' : '') + (isUsed ? ' used' : '') + '" data-a="tabPick" data-id="' + pl.id + '">' +
+              (pl.numero ? '<span class="num">' + esc(pl.numero) + '</span>' : '') + esc(pl.nom) + '</button>';
+          }).join('') + '</div>' +
+          '<div class="row" style="gap:10px">' +
+          '<button type="button" class="btn" style="background:var(--win);color:#fff" data-a="tabShot" data-camp="nous" data-ok="1">⚽ BUT</button>' +
+          '<button type="button" class="btn" style="background:var(--loss);color:#fff" data-a="tabShot" data-camp="nous" data-ok="0">🧤 ARRÊT / RATÉ</button>' +
+          '</div></div>';
+      } else {
+        h += '<div class="card" style="gap:10px">' +
+          '<p class="lbl" style="margin:0">🎯 Tir #' + T.nextRound + ' · ' + esc(m.adversaire || 'Adversaire') + '</p>' +
+          '<div class="row" style="gap:10px">' +
+          '<button type="button" class="btn" style="background:var(--loss);color:#fff" data-a="tabShot" data-camp="eux" data-ok="1">⚽ BUT ADVERSE</button>' +
+          '<button type="button" class="btn" style="background:var(--win);color:#fff" data-a="tabShot" data-camp="eux" data-ok="0">🧤 ARRÊTÉ !</button>' +
+          '</div></div>';
+      }
+    }
+
+    /* Historique des tirs */
+    if (T.tirs.length) {
+      h += '<div class="card" style="gap:6px"><p class="lbl" style="margin:0">Déroulé de la séance</p>' +
+        T.tirs.slice().reverse().map((x, idx) => {
+          const isUs = x.camp === 'nous';
+          const who = isUs ? (x.tireur ? pname(x.tireur) : (S.abrev || 'Nous')) : (m.adversaire || 'Adversaire');
+          return '<div class="tab-log-row"><span><b>#' + x.r + '</b> · ' + esc(who) + '</span><b class="' + (x.ok ? (isUs ? 'win' : 'loss') : (isUs ? 'loss' : 'win')) + '">' + (x.ok ? '⚽ But' : '🧤 Arrêt') + '</b></div>';
+        }).join('') + '</div>';
+    }
+
+    /* Contrôles */
+    h += '<div class="row" style="gap:8px">' +
+      '<button type="button" class="btn2" data-a="tabUndo"' + (T.tirs.length ? '' : ' disabled') + '>↩ Annuler dernier tir</button>' +
+      '<button type="button" class="btn2" style="flex:none;width:auto" data-a="tabCfg" aria-label="Réglages">⚙️</button></div>';
+
+    if (T.clinch || finishMode) {
+      h += '<button type="button" class="btn" data-a="tabFinish">🏁 Terminer le match (' + (T.nous > T.eux ? 'Victoire' : T.nous < T.eux ? 'Défaite' : 'Nul') + ')</button>';
+    } else {
+      h += '<div class="row" style="gap:8px"><button type="button" class="btn2" data-a="back">Garder &amp; retour</button><button type="button" class="btn2 danger" data-a="tabFinish">Clôturer le match</button></div>';
+    }
+  }
+  h += '</div>';
+  return { html: h };
+};
+ACT.tabSetN = (el, d) => { cur().p.n = +d.n; render(); };
+ACT.tabSetFirst = (el, d) => { cur().p.first = d.f; render(); };
+ACT.tabStart = () => {
+  const p = cur().p, m = DB.Matchs[p.mid]; if (!m) return;
+  const raw = tabNormalize(m.tab, tabDefaultN(m));
+  const next = {
+    nous: raw ? raw.nous : 0,
+    eux: raw ? raw.eux : 0,
+    n: num(p.n || (raw && raw.n) || tabDefaultN(m)),
+    first: p.first || (raw && raw.first) || 'nous',
+    tirs: raw ? raw.tirs : []
+  };
+  commit([put('Matchs', { id: m.id, tab: next })]);
+  p.cfg = false; TAB_PICK = ''; render();
+};
+ACT.tabCfg = () => { cur().p.cfg = true; render(); };
+ACT.tabPick = (el, d) => { TAB_PICK = TAB_PICK === d.id ? '' : d.id; render(); };
+ACT.tabShot = (el, d) => {
+  const m = DB.Matchs[cur().p.mid]; if (!m) return;
+  const T = tabStatsOf(m.tab, tabDefaultN(m));
+  const camp = d.camp === 'eux' ? 'eux' : 'nous';
+  const ok = d.ok === '1';
+  if (camp === 'nous' && !TAB_PICK && matchPlayers(m).length) {
+    toast('Choisis d\'abord le tireur'); return;
+  }
+  const shot = { camp, tireur: camp === 'nous' ? TAB_PICK : '', ok, r: T.nextRound };
+  const tirs = [...T.tirs, shot];
+  const nous = tirs.filter(x => x.camp === 'nous' && x.ok).length;
+  const eux = tirs.filter(x => x.camp === 'eux' && x.ok).length;
+  commit([put('Matchs', { id: m.id, tab: { nous, eux, n: T.n, first: T.first, tirs } })]);
+  TAB_PICK = '';
+  render();
+};
+ACT.tabUndo = () => {
+  const m = DB.Matchs[cur().p.mid]; if (!m) return;
+  const T = tabNormalize(m.tab, tabDefaultN(m)); if (!T || !T.tirs.length) return;
+  const tirs = T.tirs.slice(0, -1);
+  const nous = tirs.filter(x => x.camp === 'nous' && x.ok).length;
+  const eux = tirs.filter(x => x.camp === 'eux' && x.ok).length;
+  commit([put('Matchs', { id: m.id, tab: { nous, eux, n: T.n, first: T.first, tirs } })]);
+  render();
+};
+ACT.tabClear = async () => {
+  const m = DB.Matchs[cur().p.mid]; if (!m) return;
+  if (!await confirmBox('Supprimer la séance ?', 'Les tirs au but de ce match seront effacés.', 'Supprimer', true)) return;
+  commit([put('Matchs', { id: m.id, tab: null })]);
+  back();
+};
+ACT.tabFinish = () => {
+  const m = DB.Matchs[cur().p.mid]; if (!m) return;
+  const T = tabNormalize(m.tab, tabDefaultN(m));
+  endMatch(m, T || null);
+};
+function tabSheet(m) { go('tab', { mid: m.id, finish: true }); }
 function endMatch(m, tab) {
   const e = DB.Rencontres[m.rencontre] || {};
   const ops = [put('Matchs', finishFields(m, tab))];
@@ -1805,8 +1975,9 @@ SCREENS.match = p => {
   const them = groupScorers(m.id, 'eux').map(x => '<span class="sci">' + IC_BALL + '&nbsp;' + esc(x) + '</span>').join(' ');
   if (us || them) h += '<div class="row msum" style="font-size:13px;color:rgba(244,247,252,.86);align-items:flex-start"><div style="flex:1;text-align:right">' + us + '</div><div style="width:1px;align-self:stretch;background:rgba(255,255,255,.2)"></div><div style="flex:1">' + them + '</div></div>';
   const r = result(m), tabTxt = m.tab && m.tab.nous != null ? ' · tirs au but ' + m.tab.nous + '-' + m.tab.eux : '';
-  const rcls = RCLS[isKO(phaseBase(m.phase)) && s.p === s.c && m.tab ? (wonKO(m) ? 'V' : 'D') : r];
+  const rcls = RCLS[r];
   h += '<p style="margin:2px 0 0;text-align:center;font-weight:800;font-size:15px" class="' + rcls + '">' + (done ? { V: 'Victoire', N: 'Match nul', D: 'Défaite' }[r] : m.statut === 'prevu' ? 'À jouer' : 'En cours') + esc(tabTxt) + matchCatBadge(matchCatOf(m), e.saison) + '</p></div>';
+  h += tabSummaryHtml(m);
   const mH2h = h2hBannerHtml(m.adversaire, m.id);
   if (mH2h) h += mH2h;
   if (done && typeof playMatchHighlights === 'function') {
@@ -1839,7 +2010,7 @@ SCREENS.match = p => {
     if (typeof liveFeedHtml === 'function') h += liveFeedHtml(m, { reverse: false, title: 'Fil commenté du direct' });
   }
   h += '<button type="button" class="btn2" data-a="editMatch">' + ICON.edit + 'Modifier le match (adversaire, ' + (e.type === 'tournoi' ? 'phase, ' : '') + 'format' + (e.type === 'amical' ? ', date' : '') + ')</button>';
-  h += '<div class="row"><button type="button" class="btn2" data-a="go" data-s="live" data-p=\'{"mid":"' + m.id + '"}\'>' + ICON.edit + 'Corriger les buts</button><button type="button" class="btn2 danger" data-a="delMatch" style="flex:none;width:auto">' + ICON.trash + '</button></div>';
+  h += '<div class="row"><button type="button" class="btn2" data-a="go" data-s="live" data-p=\'{"mid":"' + m.id + '"}\'>' + ICON.edit + 'Corriger les buts</button><button type="button" class="btn2" data-a="go" data-s="tab" data-p=\'{"mid":"' + m.id + '"}\'>🎯 Tirs au but</button><button type="button" class="btn2 danger" data-a="delMatch" style="flex:none;width:auto">' + ICON.trash + '</button></div>';
   h += '</div>';
   return { html: h };
 };

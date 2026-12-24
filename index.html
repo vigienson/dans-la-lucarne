@@ -812,6 +812,34 @@ textarea.inp{font-family:inherit;font-size:15px;line-height:1.4}
 :root[data-theme="light"] .pos-fill.MIL{background:var(--c1)}
 .time-stack{display:flex;height:14px;border-radius:999px;overflow:hidden;background:var(--s1);border:1px solid var(--line)}
 .time-stack i.f{background:var(--win)}.time-stack i.g{background:#38BDF8}.time-stack i.b{background:var(--mu);opacity:.4}
+/* V6.6 : Tirs au but (TAB) */
+.tab-hero{align-items:center;text-align:center;gap:6px}
+.tab-score-row{display:flex;align-items:center;justify-content:center;gap:22px}
+.tab-score-row>div{display:flex;flex-direction:column;align-items:center;gap:2px}
+.tab-score-row small{font-size:11.5px;font-weight:800;color:var(--mu);letter-spacing:.05em}
+.tab-score-row b{font-family:var(--cd);font-size:48px;line-height:1;font-weight:900}
+.tab-sep{font-family:var(--cd);font-size:32px;opacity:.4;margin-top:14px}
+.tab-dots-grid{display:flex;flex-direction:column;gap:6px;width:100%}
+.tab-dots-row{display:flex;align-items:center;gap:8px;font-size:13px}
+.tab-side{min-width:52px;font-weight:800;font-size:12px;color:var(--mu)}
+.tab-dots{flex:1;display:flex;flex-wrap:wrap;gap:5px}
+.tab-dot{width:22px;height:22px;border-radius:50%;font-style:normal;font-size:11px;font-weight:900;display:inline-flex;align-items:center;justify-content:center;background:var(--s2);color:var(--mu);border:1px solid var(--line)}
+.tab-dot.ok{background:var(--win);color:#fff;border-color:var(--win)}
+.tab-dot.ko{background:var(--loss);color:#fff;border-color:var(--loss)}
+.tab-pill-sd{display:inline-flex;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:800;background:#5c3b09;color:#f6b93b;border:1px solid rgba(246,185,59,.45)}
+.tab-pill-end{display:inline-flex;padding:4px 12px;border-radius:999px;font-size:13px;font-weight:800;background:var(--s2)}
+.tab-shooters{display:flex;flex-wrap:wrap;gap:7px}
+.tab-shooter{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;border:1.5px solid var(--line);background:var(--s2);color:var(--tx);font-weight:700;font-size:13.5px}
+.tab-shooter .num{width:20px;height:20px;border-radius:50%;background:var(--c2);color:#091326;font-size:11px;font-weight:900;display:inline-flex;align-items:center;justify-content:center}
+.tab-shooter.on{background:var(--c2);color:#091326;border-color:var(--c2)}
+.tab-shooter.on .num{background:#091326;color:var(--c2)}
+.tab-shooter.used{opacity:.55}
+.tab-shots-list{display:flex;flex-wrap:wrap;gap:5px}
+.tab-shot-pill{font-size:11.5px;font-weight:700;padding:3px 8px;border-radius:999px;border:1px solid var(--line)}
+.tab-shot-pill.ok{background:rgba(40,180,99,.16);color:var(--win);border-color:rgba(40,180,99,.4)}
+.tab-shot-pill.ko{background:rgba(198,40,40,.16);color:#FF8A80;border-color:rgba(198,40,40,.4)}
+.tab-log-row{display:flex;align-items:center;justify-content:space-between;font-size:13px;padding:4px 0;border-bottom:1px solid var(--line)}
+.tab-log-row:last-child{border-bottom:0}
 </style>
 </head>
 <body class="notabs">
