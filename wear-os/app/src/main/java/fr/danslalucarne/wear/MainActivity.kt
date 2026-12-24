@@ -331,11 +331,12 @@ private fun MatchListScreen(
 
 private sealed class ActiveOverlay {
     data object None : ActiveOverlay()
-    data object PickScorer : ActiveOverlay()
-    data class PickAssist(val scorerId: String) : ActiveOverlay()
-    data object PickGk : ActiveOverlay()
+    data class PickScorer(val showBench: Boolean = false) : ActiveOverlay()
+    data class PickAssist(val scorerId: String, val showBench: Boolean = false) : ActiveOverlay()
+    data class PickGk(val showBench: Boolean = false) : ActiveOverlay()
     data object PickSubOut : ActiveOverlay()
     data class PickSubIn(val outId: String) : ActiveOverlay()
+    data object PickFormation : ActiveOverlay()
     data object GoalsList : ActiveOverlay()
 }
 
@@ -418,72 +419,179 @@ private fun MatchRemotePager(
                 is VoiceCommand.Unknown -> {
                     haptic(context, false)
                     repo.showVoiceFeedback("🎙️ « ${cmd.raw.take(22)} » ?")
-                    overlay = if (pagerState.currentPage == 1) ActiveOverlay.PickGk else ActiveOverlay.PickScorer
+                    overlay = if (pagerState.currentPage == 1) ActiveOverlay.PickGk() else ActiveOverlay.PickScorer()
                 }
             }
         }
     )
 
-    // Overlays tactiles (scroll fluide natif par couronne)
+    // Overlays tactiles : mini-terrain rond pour foot à 5 / 8, liste fluide pour banc / foot à 11
+    val canUsePitch = WatchFormations.slotsFor(match.format, match.compo.formation).isNotEmpty() && match.compo.places.size >= 2
+
     when (val ov = overlay) {
-        ActiveOverlay.PickScorer -> {
-            PlayerPickerOverlay(
-                title = "Buteur ?",
-                players = squadPlayers,
-                tagFor = { if (it.id == gkId) "GB" else null },
-                topAction = "CSC adverse" to {
-                    haptic(context, true)
-                    repo.addGoal(match.id, "nous", special = "csc")
-                    overlay = ActiveOverlay.None
-                },
-                onPick = { p -> overlay = ActiveOverlay.PickAssist(p.id) },
-                onCancel = { overlay = ActiveOverlay.None }
-            )
+        is ActiveOverlay.PickScorer -> {
+            if (canUsePitch && !ov.showBench) {
+                PitchPickerOverlay(
+                    title = "Buteur ?",
+                    format = match.format,
+                    formation = match.compo.formation,
+                    places = match.compo.places,
+                    players = state.snapshot.players,
+                    benchCount = benchPlayers.size,
+                    topAction = "CSC adverse" to {
+                        haptic(context, true)
+                        repo.addGoal(match.id, "nous", special = "csc")
+                        overlay = ActiveOverlay.None
+                    },
+                    onBenchClick = { overlay = ActiveOverlay.PickScorer(showBench = true) },
+                    onPick = { p -> overlay = ActiveOverlay.PickAssist(p.id) },
+                    onCancel = { overlay = ActiveOverlay.None }
+                )
+            } else {
+                PlayerPickerOverlay(
+                    title = if (ov.showBench) "Buteur ? · Banc" else "Buteur ?",
+                    players = if (ov.showBench) benchPlayers else squadPlayers,
+                    tagFor = { if (ov.showBench) "BANC" else if (it.id == gkId) "GB" else null },
+                    topAction = if (ov.showBench) {
+                        "‹ Terrain" to { overlay = ActiveOverlay.PickScorer(showBench = false) }
+                    } else {
+                        "CSC adverse" to {
+                            haptic(context, true)
+                            repo.addGoal(match.id, "nous", special = "csc")
+                            overlay = ActiveOverlay.None
+                        }
+                    },
+                    onPick = { p -> overlay = ActiveOverlay.PickAssist(p.id) },
+                    onCancel = { overlay = ActiveOverlay.None }
+                )
+            }
             return
         }
         is ActiveOverlay.PickAssist -> {
-            PlayerPickerOverlay(
-                title = "Passeur ?",
-                players = squadPlayers.filter { it.id != ov.scorerId },
-                tagFor = { if (it.id == gkId) "GB" else null },
-                topAction = "Sans passe" to {
-                    haptic(context, true)
-                    repo.addGoal(match.id, "nous", buteurId = ov.scorerId)
-                    overlay = ActiveOverlay.None
-                },
-                onPick = { p ->
-                    haptic(context, true)
-                    repo.addGoal(match.id, "nous", buteurId = ov.scorerId, passeurId = p.id)
-                    overlay = ActiveOverlay.None
-                },
-                onCancel = { overlay = ActiveOverlay.None }
-            )
+            if (canUsePitch && !ov.showBench) {
+                PitchPickerOverlay(
+                    title = "Passeur ?",
+                    format = match.format,
+                    formation = match.compo.formation,
+                    places = match.compo.places,
+                    players = state.snapshot.players,
+                    benchCount = benchPlayers.size,
+                    disabledId = ov.scorerId,
+                    badgeId = ov.scorerId,
+                    topAction = "Sans passe" to {
+                        haptic(context, true)
+                        repo.addGoal(match.id, "nous", buteurId = ov.scorerId)
+                        overlay = ActiveOverlay.None
+                    },
+                    onBenchClick = { overlay = ActiveOverlay.PickAssist(ov.scorerId, showBench = true) },
+                    onPick = { p ->
+                        haptic(context, true)
+                        repo.addGoal(match.id, "nous", buteurId = ov.scorerId, passeurId = p.id)
+                        overlay = ActiveOverlay.None
+                    },
+                    onCancel = { overlay = ActiveOverlay.None }
+                )
+            } else {
+                PlayerPickerOverlay(
+                    title = if (ov.showBench) "Passeur ? · Banc" else "Passeur ?",
+                    players = (if (ov.showBench) benchPlayers else squadPlayers).filter { it.id != ov.scorerId },
+                    tagFor = { if (ov.showBench) "BANC" else if (it.id == gkId) "GB" else null },
+                    topAction = if (ov.showBench) {
+                        "‹ Terrain" to { overlay = ActiveOverlay.PickAssist(ov.scorerId, showBench = false) }
+                    } else {
+                        "Sans passe" to {
+                            haptic(context, true)
+                            repo.addGoal(match.id, "nous", buteurId = ov.scorerId)
+                            overlay = ActiveOverlay.None
+                        }
+                    },
+                    onPick = { p ->
+                        haptic(context, true)
+                        repo.addGoal(match.id, "nous", buteurId = ov.scorerId, passeurId = p.id)
+                        overlay = ActiveOverlay.None
+                    },
+                    onCancel = { overlay = ActiveOverlay.None }
+                )
+            }
             return
         }
-        ActiveOverlay.PickGk -> {
-            PlayerPickerOverlay(
-                title = "Nouveau GB ?",
-                players = squadPlayers,
-                tagFor = { if (it.id == gkId) "ACTUEL" else if (it.id in onPitchIds) "TERRAIN" else "BANC" },
-                topAction = null,
-                onPick = { p ->
-                    haptic(context, true)
-                    repo.swapGoalkeeper(match.id, p.id)
-                    overlay = ActiveOverlay.None
-                },
-                onCancel = { overlay = ActiveOverlay.None }
-            )
+        is ActiveOverlay.PickGk -> {
+            if (canUsePitch && !ov.showBench) {
+                PitchPickerOverlay(
+                    title = "Nouveau GB ?",
+                    format = match.format,
+                    formation = match.compo.formation,
+                    places = match.compo.places,
+                    players = state.snapshot.players,
+                    benchCount = benchPlayers.size,
+                    disabledId = gkId,
+                    onBenchClick = { overlay = ActiveOverlay.PickGk(showBench = true) },
+                    onPick = { p ->
+                        haptic(context, true)
+                        repo.swapGoalkeeper(match.id, p.id)
+                        overlay = ActiveOverlay.None
+                    },
+                    onCancel = { overlay = ActiveOverlay.None }
+                )
+            } else {
+                PlayerPickerOverlay(
+                    title = if (ov.showBench) "Nouveau GB ? · Banc" else "Nouveau GB ?",
+                    players = if (ov.showBench) benchPlayers else squadPlayers,
+                    tagFor = { if (it.id == gkId) "ACTUEL" else if (it.id in onPitchIds) "TERRAIN" else "BANC" },
+                    topAction = if (ov.showBench) {
+                        "‹ Terrain" to { overlay = ActiveOverlay.PickGk(showBench = false) }
+                    } else null,
+                    onPick = { p ->
+                        haptic(context, true)
+                        repo.swapGoalkeeper(match.id, p.id)
+                        overlay = ActiveOverlay.None
+                    },
+                    onCancel = { overlay = ActiveOverlay.None }
+                )
+            }
             return
         }
         ActiveOverlay.PickSubOut -> {
-            val outCandidates = if (pitchPlayers.isNotEmpty()) pitchPlayers else squadPlayers
-            PlayerPickerOverlay(
-                title = "Sortant · Terrain (${outCandidates.size})",
-                players = outCandidates,
-                tagFor = { if (it.id == gkId) "GB" else "TERRAIN" },
-                topAction = null,
-                onPick = { p -> overlay = ActiveOverlay.PickSubIn(p.id) },
-                onCancel = { overlay = ActiveOverlay.None }
+            if (canUsePitch) {
+                PitchPickerOverlay(
+                    title = "Tactique · ${match.compo.formation}",
+                    format = match.format,
+                    formation = match.compo.formation,
+                    places = match.compo.places,
+                    players = state.snapshot.players,
+                    clickableFormation = true,
+                    dragMode = true,
+                    onFormationClick = { overlay = ActiveOverlay.PickFormation },
+                    onSwapSlots = { sA, sB ->
+                        haptic(context, true)
+                        repo.swapPitchSlots(match.id, sA, sB)
+                    },
+                    onPick = { p -> overlay = ActiveOverlay.PickSubIn(p.id) },
+                    onCancel = { overlay = ActiveOverlay.None }
+                )
+            } else {
+                val outCandidates = if (pitchPlayers.isNotEmpty()) pitchPlayers else squadPlayers
+                PlayerPickerOverlay(
+                    title = "Sortant · Terrain (${outCandidates.size})",
+                    players = outCandidates,
+                    tagFor = { if (it.id == gkId) "GB" else "TERRAIN" },
+                    topAction = "Formation : ${match.compo.formation} ▾" to { overlay = ActiveOverlay.PickFormation },
+                    onPick = { p -> overlay = ActiveOverlay.PickSubIn(p.id) },
+                    onCancel = { overlay = ActiveOverlay.None }
+                )
+            }
+            return
+        }
+        ActiveOverlay.PickFormation -> {
+            FormationPickerOverlay(
+                format = match.format,
+                currentFormation = match.compo.formation,
+                onPick = { f ->
+                    haptic(context, true)
+                    repo.changeFormation(match.id, f)
+                    overlay = ActiveOverlay.PickSubOut
+                },
+                onCancel = { overlay = ActiveOverlay.PickSubOut }
             )
             return
         }
@@ -535,7 +643,7 @@ private fun MatchRemotePager(
                     goalCount = goalEntries.size,
                     repo = repo,
                     onKickoff = { haptic(context, true); repo.kickoff(match.id) },
-                    onGoalUs = { overlay = ActiveOverlay.PickScorer },
+                    onGoalUs = { overlay = ActiveOverlay.PickScorer() },
                     onGoalOpp = { haptic(context, true); repo.addGoal(match.id, "eux") },
                     onMic = launchSpeech,
                     onVar = { haptic(context, true); repo.undoLastGoal(match.id) }
@@ -545,7 +653,7 @@ private fun MatchRemotePager(
                     players = state.snapshot.players,
                     pitchCount = pitchPlayers.size,
                     benchCount = benchPlayers.size,
-                    onChangeGk = { overlay = ActiveOverlay.PickGk },
+                    onChangeGk = { overlay = ActiveOverlay.PickGk() },
                     onSub = { overlay = ActiveOverlay.PickSubOut },
                     onMic = launchSpeech
                 )

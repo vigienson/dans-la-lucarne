@@ -465,6 +465,56 @@ class MatchRepository(context: Context) {
         showToast("🔄 $outN ▼ / $inN ▲")
     }
 
+    fun swapPitchSlots(mid: String, slotA: String, slotB: String) {
+        if (slotA == slotB) return
+        val snap0 = _state.value.snapshot
+        val m0 = snap0.matches[mid] ?: return
+        val places = m0.compo.places.toMutableMap()
+        val pA = places[slotA] ?: return
+        val pB = places[slotB] ?: return
+        places[slotA] = pB
+        places[slotB] = pA
+
+        val min = if (m0.chrono.start > 0L) curMinute(m0) else 0
+        val histBase = m0.compo.hist.ifEmpty {
+            listOf(CompoHistItem(min = 0, formation = m0.compo.formation, places = m0.compo.places))
+        }
+        val evKind = if (slotA == "0" || slotB == "0") "gk" else "pos"
+        val ev = if (slotA == "0") CompoEvent(kind = evKind, outId = pA, inId = pB)
+        else if (slotB == "0") CompoEvent(kind = evKind, outId = pB, inId = pA)
+        else CompoEvent(kind = evKind, outId = pA, inId = pB)
+
+        val nextHist = histBase + CompoHistItem(min = min, formation = m0.compo.formation, places = places, evs = listOf(ev))
+        val nextCompo = m0.compo.copy(places = places, hist = nextHist)
+        updateMatchLocal(mid) { it.copy(compo = nextCompo) }
+        enqueueAndSync(mid, listOf(putOp("Matchs", JSONObject().put("id", mid).put("compo", nextCompo.toJson()))))
+
+        if (slotA == "0" || slotB == "0") {
+            val newGk = snap0.players[places["0"]]?.nom ?: "?"
+            showToast("🧤 GB : $newGk")
+        } else {
+            val nA = snap0.players[pA]?.nom ?: "?"
+            val nB = snap0.players[pB]?.nom ?: "?"
+            showToast("🔁 $nA ↔ $nB")
+        }
+    }
+
+    fun changeFormation(mid: String, newForm: String) {
+        val snap0 = _state.value.snapshot
+        val m0 = snap0.matches[mid] ?: return
+        if (m0.compo.formation == newForm) return
+        val min = if (m0.chrono.start > 0L) curMinute(m0) else 0
+        val histBase = m0.compo.hist.ifEmpty {
+            listOf(CompoHistItem(min = 0, formation = m0.compo.formation, places = m0.compo.places))
+        }
+        val ev = CompoEvent(kind = "form")
+        val nextHist = histBase + CompoHistItem(min = min, formation = newForm, places = m0.compo.places, evs = listOf(ev))
+        val nextCompo = m0.compo.copy(formation = newForm, hist = nextHist)
+        updateMatchLocal(mid) { it.copy(compo = nextCompo) }
+        enqueueAndSync(mid, listOf(putOp("Matchs", JSONObject().put("id", mid).put("compo", nextCompo.toJson()))))
+        showToast("📐 Formation : $newForm")
+    }
+
     fun togglePause(mid: String) {
         val m = updateMatchLocal(mid) { old ->
             val c = old.chrono
