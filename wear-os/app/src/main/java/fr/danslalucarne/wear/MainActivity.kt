@@ -476,7 +476,8 @@ private fun MatchRemotePager(
         }
     )
 
-    val canUsePitch = WatchFormations.slotsFor(match.format, match.compo.formation).isNotEmpty() && match.compo.places.size >= 2
+    val pitchResolvedCount = match.compo.places.values.count { state.snapshot.players.containsKey(it) }
+    val canUsePitch = WatchFormations.slotsFor(match.format, match.compo.formation).isNotEmpty() && pitchResolvedCount >= 2
 
     when (val ov = overlay) {
         is ActiveOverlay.PickScorer -> {

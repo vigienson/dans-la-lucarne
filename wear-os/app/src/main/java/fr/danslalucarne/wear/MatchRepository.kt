@@ -251,11 +251,13 @@ class MatchRepository(context: Context) {
                 remain.put(curQ.get(i))
             }
             store.saveOutbox(remain)
-            // Préserve le match d'essai local s'il est ouvert
+            // Préserve le match d'essai local (ET ses joueurs DEMO_*) s'il est ouvert pendant une synchro
             val curDemoMatch = _state.value.snapshot.matches[DEMO_MATCH_ID]
             val curDemoEvent = _state.value.snapshot.events["DEMO_EVENT"]
+            val curDemoPlayers = _state.value.snapshot.players.filterKeys { it.startsWith("DEMO_") }
             val mergedSnap = if (curDemoMatch != null && curDemoEvent != null) {
                 sr.snapshot.copy(
+                    players = sr.snapshot.players + curDemoPlayers,
                     events = sr.snapshot.events + ("DEMO_EVENT" to curDemoEvent),
                     matches = sr.snapshot.matches + (DEMO_MATCH_ID to curDemoMatch),
                     goals = sr.snapshot.goals + _state.value.snapshot.goals.filterValues { it.match == DEMO_MATCH_ID }
