@@ -197,6 +197,12 @@ class LocalStore(context: Context) {
             prefs.edit().putString("code", value.trim()).apply()
         }
 
+    var userRole: String
+        get() = prefs.getString("role", "").orEmpty()
+        set(value) {
+            prefs.edit().putString("role", value.trim()).apply()
+        }
+
     fun loadOutbox(): JSONArray {
         val raw = prefs.getString("outbox", "[]") ?: "[]"
         return runCatching { JSONArray(raw) }.getOrDefault(JSONArray())

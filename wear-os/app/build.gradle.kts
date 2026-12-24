@@ -12,8 +12,8 @@ android {
         applicationId = "fr.danslalucarne.wear"
         minSdk = 30
         targetSdk = 34
-        versionCode = 64
-        versionName = "6.4.0"
+        versionCode = 65
+        versionName = "6.4.1"
 
         // URL publique de l'API Web Apps Script (identique à config.js).
         // Aucun CODE_ACCES n'est jamais compilé dans l'APK ni stocké sur GitHub.

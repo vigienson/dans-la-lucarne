@@ -119,6 +119,7 @@ class MainActivity : ComponentActivity() {
                         activeMatch == null -> MatchListScreen(
                             state = st,
                             onPick = { repo.openMatch(it) },
+                            onStartDemo = { repo.startDemoMatch() },
                             onRefresh = { repo.refreshNow() },
                             onLogout = { repo.disconnect() }
                         )
@@ -225,6 +226,7 @@ private fun SetupScreen(loading: Boolean, error: String?, onConnect: (String) ->
 private fun MatchListScreen(
     state: WatchUiState,
     onPick: (String) -> Unit,
+    onStartDemo: () -> Unit,
     onRefresh: () -> Unit,
     onLogout: () -> Unit
 ) {
@@ -279,6 +281,21 @@ private fun MatchListScreen(
                 },
                 colors = ChipDefaults.secondaryChipColors(backgroundColor = CardBg)
             )
+        }
+        if (state.role == "admin") {
+            item {
+                Chip(
+                    onClick = onStartDemo,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ChipDefaults.chipColors(backgroundColor = Color(0xFF3A3114)),
+                    label = {
+                        Text("🧪 Match d'essai", color = UsdfGold, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                    },
+                    secondaryLabel = {
+                        Text("Admin uniquement · local", color = Color(0xFFD6C78A), fontSize = 10.sp)
+                    }
+                )
+            }
         }
         if (orderedMatches.isEmpty()) {
             item {
@@ -383,6 +400,7 @@ private fun MatchRemotePager(
                 VoiceCommand.FinishMatch -> repo.finishMatch(match.id)
                 is VoiceCommand.Unknown -> {
                     haptic(context, false)
+                    repo.showVoiceFeedback("🎙️ « ${cmd.raw.take(22)} » ?")
                     // Secours tactile immédiat si incompris
                     overlay = if (pagerState.currentPage == 1) ActiveOverlay.PickGk else ActiveOverlay.PickScorer
                 }
@@ -519,12 +537,13 @@ private fun ScorePage(
     onGoalOpp: () -> Unit,
     onMic: () -> Unit
 ) {
+    val isDemo = match.id == DEMO_MATCH_ID
     val clk = when {
-        match.statut == "prevu" -> "PRÊT"
-        match.statut == "termine" -> "FINAL"
+        match.statut == "prevu" -> if (isDemo) "🧪 ESSAI" else "PRÊT"
+        match.statut == "termine" -> if (isDemo) "🧪 FINAL" else "FINAL"
         match.chrono.mt -> "MI-TEMPS"
         match.chrono.paused != null -> "PAUSE · ${formatClock(repo.elapsedMs(match, nowMs))}"
-        else -> formatClock(repo.elapsedMs(match, nowMs))
+        else -> (if (isDemo) "🧪 " else "") + formatClock(repo.elapsedMs(match, nowMs))
     }
 
     Column(
@@ -533,8 +552,8 @@ private fun ScorePage(
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            text = "$clk · ${match.adversaire}",
-            color = Muted,
+            text = if (isDemo) "$clk · Mode test" else "$clk · ${match.adversaire}",
+            color = if (isDemo) UsdfGold else Muted,
             fontSize = 11.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -632,6 +651,7 @@ private fun ControlsPage(
 ) {
     val listState = rememberScalingLazyListState()
     val (mtN, _) = repo.mtCfg(match)
+    val isDemo = match.id == DEMO_MATCH_ID
     ScalingLazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -640,11 +660,20 @@ private fun ControlsPage(
     ) {
         item {
             Text(
-                if (pendingOps > 0) "⏳ $pendingOps en attente" else "✓ Synchro OK",
-                color = if (pendingOps > 0) UsdfGold else WinText,
+                if (isDemo) "🧪 ESSAI LOCAL (0 écriture)" else if (pendingOps > 0) "⏳ $pendingOps en attente" else "✓ Synchro OK",
+                color = if (isDemo || pendingOps > 0) UsdfGold else WinText,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             )
+        }
+        if (isDemo) {
+            item {
+                CompactChip(
+                    onClick = { repo.startDemoMatch() },
+                    label = { Text("↺ Réinitialiser essai", fontSize = 11.sp) },
+                    colors = ChipDefaults.secondaryChipColors(backgroundColor = Color(0xFF3A3114))
+                )
+            }
         }
         if (match.statut == "en_cours" && !match.chrono.mt) {
             item {

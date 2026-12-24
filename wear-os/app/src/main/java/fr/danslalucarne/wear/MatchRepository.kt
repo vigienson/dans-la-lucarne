@@ -18,6 +18,8 @@ import java.time.Instant
 import kotlin.math.max
 import kotlin.random.Random
 
+const val DEMO_MATCH_ID = "DEMO_LOCAL_MATCH"
+
 data class WatchUiState(
     val configured: Boolean = false,
     val loading: Boolean = false,
@@ -39,6 +41,7 @@ class MatchRepository(context: Context) {
     private val _state = MutableStateFlow(
         WatchUiState(
             configured = store.accessCode.length >= 8,
+            role = store.userRole,
             pendingOps = store.loadOutbox().length()
         )
     )
@@ -51,7 +54,20 @@ class MatchRepository(context: Context) {
     init {
         startClockLoop()
         if (store.accessCode.length >= 8) {
-            refreshNow()
+            ensureRoleAndRefresh()
+        }
+    }
+
+    private fun ensureRoleAndRefresh() {
+        scope.launch {
+            if (store.userRole.isEmpty()) {
+                val res = withContext(Dispatchers.IO) { runCatching { api.ping(store.accessCode, store.deviceId) } }
+                res.onSuccess { p ->
+                    store.userRole = p.role
+                    _state.value = _state.value.copy(role = p.role)
+                }
+            }
+            syncInternal(silent = false)
         }
     }
 
@@ -71,6 +87,7 @@ class MatchRepository(context: Context) {
             while (isActive) {
                 delay(5500L)
                 val mid = _state.value.activeMatchId
+                if (mid == DEMO_MATCH_ID) continue
                 val m = mid?.let { _state.value.snapshot.matches[it] }
                 if (store.accessCode.length >= 8 && (m?.statut == "en_cours" || _state.value.pendingOps > 0)) {
                     syncInternal(silent = true)
@@ -107,6 +124,7 @@ class MatchRepository(context: Context) {
                     return@onSuccess
                 }
                 store.accessCode = clean
+                store.userRole = p.role
                 _state.value = _state.value.copy(configured = true, loading = false, role = p.role, error = null)
                 showToast("Connecté (${p.role})")
                 refreshNow()
@@ -119,13 +137,102 @@ class MatchRepository(context: Context) {
     fun disconnect() {
         stopLivePolling()
         store.accessCode = ""
+        store.userRole = ""
         store.clearOutbox()
         _state.value = WatchUiState(configured = false)
     }
 
+    fun showVoiceFeedback(msg: String) {
+        showToast(msg)
+    }
+
+    fun startDemoMatch() {
+        if (_state.value.role != "admin") {
+            showToast("Réservé à l'administrateur")
+            return
+        }
+        val snap = _state.value.snapshot
+        val realPlayers = snap.players.values.take(6).toList()
+        val playersMap = snap.players.toMutableMap()
+        val demoSquad = if (realPlayers.size >= 5) realPlayers else listOf(
+            Player("DEMO_J1", "Paul", "10", "ATT"),
+            Player("DEMO_J2", "Maxime", "9", "MIL"),
+            Player("DEMO_J3", "Owen", "8", "MIL"),
+            Player("DEMO_J4", "Luca", "5", "DEF"),
+            Player("DEMO_J5", "Ayoub", "16", "GB"),
+            Player("DEMO_J6", "Rayan", "11", "ATT")
+        ).also { list -> list.forEach { playersMap[it.id] = it } }
+
+        val ids = demoSquad.map { it.id }
+        val gkId = demoSquad.firstOrNull { it.poste == "GB" }?.id ?: ids.last()
+        val outfield = ids.filter { it != gkId }
+        val places = mutableMapOf<String, String>("0" to gkId)
+        outfield.take(4).forEachIndexed { idx, pid -> places[(idx + 1).toString()] = pid }
+
+        val demoEvent = EventRow(
+            id = "DEMO_EVENT",
+            saison = snap.saisonId,
+            type = "amical",
+            titre = "Match d'essai",
+            date = "2026-12-24",
+            mitemps = "2x10",
+            statut = "en_cours"
+        )
+        val demoMatch = MatchRow(
+            id = DEMO_MATCH_ID,
+            rencontre = "DEMO_EVENT",
+            ordre = 999,
+            adversaire = "ESSAI LOCAL",
+            phase = "",
+            format = "5",
+            statut = "prevu",
+            chrono = ChronoState(),
+            butsPour = 0,
+            butsContre = 0,
+            compo = Compo(
+                joueurs = ids,
+                places = places,
+                formation = "1-2-1",
+                cat = "INT"
+            ),
+            creeLe = nowIso()
+        )
+        val nextEvents = snap.events.toMutableMap().apply { put(demoEvent.id, demoEvent) }
+        val nextMatches = snap.matches.toMutableMap().apply { put(DEMO_MATCH_ID, demoMatch) }
+        val nextGoals = snap.goals.filterValues { it.match != DEMO_MATCH_ID }
+        _state.value = _state.value.copy(
+            snapshot = snap.copy(players = playersMap, events = nextEvents, matches = nextMatches, goals = nextGoals),
+            activeMatchId = DEMO_MATCH_ID
+        )
+        stopLivePolling()
+        showToast("🧪 Mode essai (0 écriture)")
+    }
+
+    fun closeMatch() {
+        val prev = _state.value.activeMatchId
+        stopLivePolling()
+        if (prev == DEMO_MATCH_ID) {
+            val snap = _state.value.snapshot
+            _state.value = _state.value.copy(
+                activeMatchId = null,
+                snapshot = snap.copy(
+                    events = snap.events.filterKeys { it != "DEMO_EVENT" },
+                    matches = snap.matches.filterKeys { it != DEMO_MATCH_ID },
+                    goals = snap.goals.filterValues { it.match != DEMO_MATCH_ID }
+                )
+            )
+        } else {
+            _state.value = _state.value.copy(activeMatchId = null)
+        }
+    }
+
     fun openMatch(mid: String?) {
+        if (mid == null) {
+            closeMatch()
+            return
+        }
         _state.value = _state.value.copy(activeMatchId = mid)
-        if (mid != null) startLivePolling() else stopLivePolling()
+        if (mid != DEMO_MATCH_ID) startLivePolling() else stopLivePolling()
     }
 
     fun refreshNow() {
@@ -149,8 +256,18 @@ class MatchRepository(context: Context) {
                 remain.put(curQ.get(i))
             }
             store.saveOutbox(remain)
+            // Préserve le match d'essai local s'il est ouvert
+            val curDemoMatch = _state.value.snapshot.matches[DEMO_MATCH_ID]
+            val curDemoEvent = _state.value.snapshot.events["DEMO_EVENT"]
+            val mergedSnap = if (curDemoMatch != null && curDemoEvent != null) {
+                sr.snapshot.copy(
+                    events = sr.snapshot.events + ("DEMO_EVENT" to curDemoEvent),
+                    matches = sr.snapshot.matches + (DEMO_MATCH_ID to curDemoMatch),
+                    goals = sr.snapshot.goals + _state.value.snapshot.goals.filterValues { it.match == DEMO_MATCH_ID }
+                )
+            } else sr.snapshot
             _state.value = _state.value.copy(
-                snapshot = sr.snapshot,
+                snapshot = mergedSnap,
                 syncing = false,
                 pendingOps = remain.length(),
                 error = sr.errors.firstOrNull()
@@ -165,7 +282,8 @@ class MatchRepository(context: Context) {
         }
     }
 
-    private fun enqueueAndSync(ops: List<JSONObject>) {
+    private fun enqueueAndSync(mid: String, ops: List<JSONObject>) {
+        if (mid == DEMO_MATCH_ID) return // Mode essai 100 % local : 0 écriture Sheet, 0 notif parents !
         ops.forEach { store.enqueue(it) }
         _state.value = _state.value.copy(pendingOps = store.loadOutbox().length())
         scope.launch { syncInternal(silent = true) }
@@ -228,7 +346,7 @@ class MatchRepository(context: Context) {
             .put("statut", "en_cours")
             .put("chrono", m.chrono.toJson())
             .put("compo", m.compo.toJson())
-        enqueueAndSync(listOf(putOp("Matchs", row)))
+        enqueueAndSync(mid, listOf(putOp("Matchs", row)))
         showToast("Coup d'envoi !")
     }
 
@@ -249,7 +367,7 @@ class MatchRepository(context: Context) {
         _state.value = _state.value.copy(snapshot = snap0.copy(matches = nextMatches, goals = nextGoals))
 
         val mRow = JSONObject().put("id", mid).put("butsPour", bp).put("butsContre", bc)
-        enqueueAndSync(listOf(putOp("Buts", goal.toJson()), putOp("Matchs", mRow)))
+        enqueueAndSync(mid, listOf(putOp("Buts", goal.toJson()), putOp("Matchs", mRow)))
 
         val msg = when {
             camp == "eux" -> "But adverse ($bp–$bc)"
@@ -281,7 +399,7 @@ class MatchRepository(context: Context) {
         _state.value = _state.value.copy(snapshot = snap0.copy(matches = nextMatches, goals = nextGoals))
 
         val mRow = JSONObject().put("id", mid).put("butsPour", bp).put("butsContre", bc)
-        enqueueAndSync(listOf(delOp("Buts", last.id), putOp("Matchs", mRow)))
+        enqueueAndSync(mid, listOf(delOp("Buts", last.id), putOp("Matchs", mRow)))
         showToast("But annulé ($bp–$bc)")
     }
 
@@ -307,7 +425,7 @@ class MatchRepository(context: Context) {
         val nextHist = histBase + CompoHistItem(min = min, formation = m0.compo.formation, places = oldPlaces, evs = listOf(ev))
         val nextCompo = m0.compo.copy(places = oldPlaces, hist = nextHist)
         updateMatchLocal(mid) { it.copy(compo = nextCompo) }
-        enqueueAndSync(listOf(putOp("Matchs", JSONObject().put("id", mid).put("compo", nextCompo.toJson()))))
+        enqueueAndSync(mid, listOf(putOp("Matchs", JSONObject().put("id", mid).put("compo", nextCompo.toJson()))))
         showToast("🧤 GB : ${snap0.players[newGkId]?.nom ?: "?"}")
     }
 
@@ -339,7 +457,7 @@ class MatchRepository(context: Context) {
         val nextHist = histBase + CompoHistItem(min = min, formation = m0.compo.formation, places = places, evs = listOf(ev))
         val nextCompo = m0.compo.copy(places = places, hist = nextHist)
         updateMatchLocal(mid) { it.copy(compo = nextCompo) }
-        enqueueAndSync(listOf(putOp("Matchs", JSONObject().put("id", mid).put("compo", nextCompo.toJson()))))
+        enqueueAndSync(mid, listOf(putOp("Matchs", JSONObject().put("id", mid).put("compo", nextCompo.toJson()))))
         val outN = snap0.players[outId]?.nom ?: "?"
         val inN = snap0.players[inId]?.nom ?: "?"
         showToast("🔄 $outN ▼ / $inN ▲")
@@ -354,7 +472,7 @@ class MatchRepository(context: Context) {
             else c.copy(paused = null, off = c.off + max(0L, now - c.paused))
             old.copy(chrono = nextC)
         } ?: return
-        enqueueAndSync(listOf(putOp("Matchs", JSONObject().put("id", mid).put("chrono", m.chrono.toJson()))))
+        enqueueAndSync(mid, listOf(putOp("Matchs", JSONObject().put("id", mid).put("chrono", m.chrono.toJson()))))
         showToast(if (m.chrono.paused != null) "Chrono en pause" else "Chrono repris")
     }
 
@@ -363,7 +481,7 @@ class MatchRepository(context: Context) {
             val el = elapsedMs(old)
             old.copy(chrono = old.chrono.copy(mt = true, h1 = el, paused = null))
         } ?: return
-        enqueueAndSync(listOf(putOp("Matchs", JSONObject().put("id", mid).put("chrono", m.chrono.toJson()))))
+        enqueueAndSync(mid, listOf(putOp("Matchs", JSONObject().put("id", mid).put("chrono", m.chrono.toJson()))))
         showToast("Mi-temps !")
     }
 
@@ -371,7 +489,7 @@ class MatchRepository(context: Context) {
         val m = updateMatchLocal(mid) { old ->
             old.copy(chrono = ChronoState(start = System.currentTimeMillis(), half = 2, h1 = old.chrono.h1))
         } ?: return
-        enqueueAndSync(listOf(putOp("Matchs", JSONObject().put("id", mid).put("chrono", m.chrono.toJson()))))
+        enqueueAndSync(mid, listOf(putOp("Matchs", JSONObject().put("id", mid).put("chrono", m.chrono.toJson()))))
         showToast("2e mi-temps lancée !")
     }
 
@@ -386,7 +504,7 @@ class MatchRepository(context: Context) {
             .put("chrono", m.chrono.toJson())
             .put("butsPour", m.butsPour)
             .put("butsContre", m.butsContre)
-        enqueueAndSync(listOf(putOp("Matchs", row)))
+        enqueueAndSync(mid, listOf(putOp("Matchs", row)))
         showToast("🏁 Score final : ${m.butsPour}–${m.butsContre}")
     }
 }
