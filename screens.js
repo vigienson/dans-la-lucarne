@@ -218,7 +218,7 @@ function seasonCardHtml(s, opts) {
     '<div style="flex:1;min-width:0"><div class="cd" style="font-size:19px">' + esc(s.libelle) + '</div><div style="font-size:13px;opacity:.86">' + esc([s.club, s.categorie].filter(Boolean).join(' · ')) + '</div></div>' +
     (s.id === cs ? '<span style="background:' + esc(s.couleur2) + ';color:' + onColor(s.couleur2 || '#E5D52B') + ';border-radius:7px;padding:3px 8px;font-size:12px;font-weight:700">En cours</span>' : '<span style="font-size:12px;font-weight:700;opacity:.85">Archivée</span>') + '</div>' +
     '<div class="sb"><div><b>' + t.mj + '</b><span>matchs</span></div><div><b>' + vndDash(t.v, t.n, t.d) + '</b><span>V-N-D</span></div>' + rightStat + '</div>' +
-    (bt ? '<div class="tr">' + ICON.trophy.replace('class="ic"', 'class="ic" style="width:16px;height:16px"') + esc(bt.r.txt + ' · ' + bt.e.titre) + '</div>' : '<div style="height:8px"></div>') + '</button>';
+    (bt ? '<div class="tr">' + ICON.trophy.replace('class="ic"', 'class="ic" style="width:16px;height:16px"') + esc(seasonTourneyTxt(bt.r) + ' · ' + bt.e.titre) + '</div>' : '<div style="height:8px"></div>') + '</button>';
 }
 
 /* ---------- accueil éditorial V4 ---------- */

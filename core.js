@@ -1,6 +1,6 @@
 /* Dans la Lucarne : données, synchronisation avec le Google Sheet, outils communs */
 'use strict';
-const VERSION_APP = '6.7.2';
+const VERSION_APP = '6.7.3';
 const API_URL = ((window.PFT_CONFIG || {}).apiUrl || '').trim();
 const TABLES = ['Reglages', 'Saisons', 'Joueurs', 'Rencontres', 'Matchs', 'Buts', 'Images', 'Parents', 'Propositions'];
 
@@ -882,8 +882,29 @@ function eventPlayerLine(e, pid) {
 }
 function bestTournament(sid) {
   let best = null;
-  eventsOf(sid).filter(e => e.type === 'tournoi').forEach(e => { const r = eventResult(e); if (r.rank != null && (!best || r.rank > best.r.rank)) best = { e, r }; });
+  eventsOf(sid).filter(e => e.type === 'tournoi').forEach(e => {
+    const r = eventResult(e);
+    if (r.rank != null && (!best || r.rank > best.r.rank)) best = { e, r };
+  });
   return best;
+}
+/* V6.7.3 : libellé de tournoi représentatif dans le résumé de saison (Palmarès / fin de saison).
+   Les titres flatteurs (Vainqueur, Finaliste) ne s'affichent que pour un vrai Top 3 général ;
+   sinon on affiche la position finale (ex. « 18e place sur 24 »). */
+function seasonTourneyTxt(r) {
+  if (!r) return '';
+  const p = r.place;
+  if (p && p.lo > 0) {
+    if (r.tree && r.tree.i > 0 && p.lo <= 3 && !p.manual) return r.txt || '';
+    const suf = r.total ? ' sur ' + r.total : '';
+    if (p.lo === p.hi && p.lo <= 3) {
+      if (p.lo === 1) return 'Vainqueur' + suf;
+      if (p.lo === 2) return 'Finaliste' + suf;
+      return '3e place' + suf;
+    }
+    return rankTxt(p) + ' place' + suf;
+  }
+  return r.txt || '';
 }
 /* V4 / V4.6 / V5.5 : catalogue des formations tactiques (à 5, à 8, à 11) & helpers composition en direct */
 const FORMATIONS = {

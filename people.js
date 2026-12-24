@@ -1880,7 +1880,7 @@ SCREENS.endSeason = p => {
   const next = p.lib || (p.lib = nextLabel(S.libelle)), cat = p.cat != null ? p.cat : (p.cat = nextCat(S.categorie));
   let h = topBar('Fin de saison', 'Archiver ' + S.libelle, { back: true });
   h += '<div class="main"><div class="card"><p class="lbl">1 · Bilan archivé</p><div class="row">' + (lg ? '<img src="' + lg + '" alt="" style="width:40px;height:40px;object-fit:contain">' : '') + '<div style="flex:1"><div class="cd" style="font-size:18px">' + esc(S.club + (S.categorie ? ' · ' + S.categorie : '')) + '</div><p class="mu">Logo et couleurs gardés avec la saison</p></div></div>' +
-    '<div class="tiles t3" style="grid-template-columns:repeat(2,minmax(0,1fr))">' + tl(t.mj + ' matchs', vnd(t.v, t.n, t.d, ' · ')) + tl(t.bp + ' – ' + t.bc, 'buts pour – contre') + tl(esc(pname(suiviId())) + ' ' + me.b + ' B · ' + me.pd + ' PD', 'joueur suivi', 'color:var(--c2);font-size:18px') + tl(bt ? esc(bt.r.txt) : '—', bt ? esc(bt.e.titre) : 'aucun tournoi', 'font-size:20px') + '</div></div>';
+    '<div class="tiles t3" style="grid-template-columns:repeat(2,minmax(0,1fr))">' + tl(t.mj + ' matchs', vnd(t.v, t.n, t.d, ' · ')) + tl(t.bp + ' – ' + t.bc, 'buts pour – contre') + tl(esc(pname(suiviId())) + ' ' + me.b + ' B · ' + me.pd + ' PD', 'joueur suivi', 'color:var(--c2);font-size:18px') + tl(bt ? esc(seasonTourneyTxt(bt.r)) : '—', bt ? esc(bt.e.titre) : 'aucun tournoi', 'font-size:20px') + '</div></div>';
   h += '<div class="card"><p class="lbl">2 · Nouvelle saison</p><div class="row"><div class="field" style="flex:1"><label for="esL">Saison</label><input id="esL" class="inp" value="' + esc(next) + '"></div><div class="field" style="flex:1"><label for="esC">Catégorie</label><input id="esC" class="inp" value="' + esc(cat) + '"></div></div>' +
     '<div class="lbl-row"><span style="font-weight:700">Reconduire l\'effectif</span><span class="mu">' + keep.length + ' sur ' + R.length + '</span></div><div class="chips">' +
     R.map(x => { const on = keep.includes(x.id); return '<button type="button" class="pchip' + (on ? '' : ' off') + '" data-a="esKeep" data-id="' + x.id + '"' + (x.id === suiviId() ? ' disabled' : '') + '><span class="tok' + (x.id === suiviId() ? ' me' : '') + '">' + (on ? '✓' : '–') + '</span>' + esc(x.nom) + '</button>'; }).join('') + '</div>' +
@@ -1899,7 +1899,7 @@ ACT.esGo = async () => {
   const t = stats(S.id), me = stats(S.id, suiviId()), bt = bestTournament(S.id);
   const ns = { id: uid('S'), libelle: p.lib, club: S.club, abrev: S.abrev, categorie: p.cat, couleur1: S.couleur1, couleur2: S.couleur2, logo: S.logo, statut: 'en_cours', debut: todayIso(), effectif: p.keep.includes(suiviId()) ? p.keep : [suiviId()].concat(p.keep) };
   commit([
-    put('Saisons', { id: S.id, statut: 'archivee', fin: todayIso(), bilan: { mj: t.mj, v: t.v, n: t.n, d: t.d, bp: t.bp, bc: t.bc, suivi: { mj: me.mj, b: me.b, pd: me.pd }, tournoi: bt ? bt.r.txt + ' · ' + bt.e.titre : '' } }),
+    put('Saisons', { id: S.id, statut: 'archivee', fin: todayIso(), bilan: { mj: t.mj, v: t.v, n: t.n, d: t.d, bp: t.bp, bc: t.bc, suivi: { mj: me.mj, b: me.b, pd: me.pd }, tournoi: bt ? seasonTourneyTxt(bt.r) + ' · ' + bt.e.titre : '' } }),
     put('Saisons', ns), put('Reglages', { id: 'saison', valeur: ns.id })
   ]);
   if (p.club) { NAV = [{ s: 'setup', p: { edit: 1 } }]; SET = null; render(); toast('Saison archivée : configure le nouveau club'); }
