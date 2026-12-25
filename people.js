@@ -274,12 +274,18 @@ const BADGE_DEFS = [
   { id: 'soulier', cat: 'leg', em: '🥇', t: 'Soulier d\'or', tier: 'leg', tip: 'Être désigné meilleur buteur d\'un tournoi' },
   { id: 'mur', cat: 'leg', em: '🧱', t: 'Le Mur', tier: 'leg', tip: 'Réussir 3 clean sheets dans les cages (×1 tous les 3 clean sheets)' },
   { id: 'decisif', cat: 'leg', em: '🗝️', t: 'Le Décisif', tier: 'leg', tip: 'Marquer le but de la victoire après que l\'équipe ait été menée au score' },
+  { id: 'remontada', cat: 'leg', em: '💪', t: 'Remontada', tier: 'leg', tip: 'Gagner un match après avoir été mené de 2 buts ou plus de retard' },
+  { id: 'tab_win', cat: 'leg', em: '🏅', t: 'Rois du suspense', tier: 'leg', tip: 'Remporter une séance de tirs au but avec l\'équipe' },
+  { id: 'tab_glace', cat: 'leg', em: '🧤', t: 'Gants d\'acier', tier: 'leg', tip: 'Réussir au moins 1 arrêt lors d\'une séance de tirs au but' },
+  { id: 'totalfoot', cat: 'leg', em: '🧭', t: 'Total Football', tier: 'leg', tip: 'Jouer aux 4 postes différents (GB, DEF, MIL, ATT)' },
   { id: 'quad', cat: 'leg', em: '👑', t: 'Quadruplé', tier: 'leg', tip: 'Marquer 4 buts ou plus dans un même match' },
   { id: 'trip', cat: 'leg', em: '⚡', t: 'Triplé', tier: 'leg', tip: 'Marquer 3 buts ou plus dans un même match' },
   { id: 'supersub', cat: 'eclat', em: '🚀', t: 'Super Sub', tier: 'gold', tip: 'Entrer en jeu comme remplaçant et marquer ou délivrer une passe décisive' },
   { id: 'doub', cat: 'eclat', em: '🔥', t: 'Doublé', tier: 'gold', tip: 'Marquer au moins 2 buts dans un même match' },
   { id: 'dblp', cat: 'eclat', em: '👟', t: 'Double passeur', tier: 'gold', tip: 'Délivrer au moins 2 passes décisives dans un même match' },
+  { id: 'altruiste', cat: 'eclat', em: '🎁', t: 'Altruiste', tier: 'gold', tip: 'Délivrer au moins 25 passes décisives sur la saison' },
   { id: 'comp', cat: 'eclat', em: '🌟', t: 'Match complet', tier: 'gold', tip: 'Réussir au moins 1 but et 1 passe décisive dans un même match' },
+  { id: 'tab_but', cat: 'eclat', em: '🥅', t: 'Tireur de TAB', tier: 'gold', tip: 'Marquer son premier tir au but en séance officielle' },
   { id: 'sangfroid', cat: 'eclat', em: '🧊', t: 'Sang-froid', tier: 'gold', tip: 'Marquer un but décisif (victoire ou égalisation) dans les dernières minutes' },
   { id: 'eclair', cat: 'eclat', em: '💨', t: 'Éclair', tier: 'gold', tip: 'Marquer dès le début du match (dans les 2 premières minutes)' },
   { id: 'duo', cat: 'eclat', em: '🤝', t: 'Duo en or', tier: 'gold', tip: 'Combiner au moins 3 fois (but + passe D) avec le même coéquipier' },
@@ -290,7 +296,9 @@ const BADGE_DEFS = [
   { id: 'firstp', cat: 'palier', em: '🎯', t: '1er caviar', tier: 'up', tip: 'Délivrer sa première passe décisive' },
   { id: 'bonheur', cat: 'palier', em: '🛡️', t: 'Porte-bonheur', tier: 'up', tip: 'Enchaîner au moins 3 victoires consécutives avec l\'équipe' },
   { id: 'fidele', cat: 'palier', em: '🏟️', t: 'Fidèle au poste', tier: 'up', tip: 'Disputer au moins 10 matchs avec l\'équipe' },
-  { id: 'serial', cat: 'palier', em: '💎', t: 'Serial buteur', tier: 'up', tip: 'Atteindre le cap des 10 buts marqués' }
+  { id: 'pilier', cat: 'palier', em: '🏟️', t: 'Pilier', tier: 'up', tip: 'Disputer au moins 35 matchs avec l\'équipe' },
+  { id: 'serial', cat: 'palier', em: '💎', t: 'Serial buteur', tier: 'up', tip: 'Atteindre le cap des 10 buts marqués' },
+  { id: 'cap30', cat: 'palier', em: '💎', t: 'Cap des 30 buts', tier: 'up', tip: 'Atteindre 30 buts marqués sur la saison' }
 ];
 
 function badgesFullOf(pid, sid) {
@@ -328,19 +336,21 @@ function badgesFullOf(pid, sid) {
       if (r.x.b > 0) { run.push(r); if (run.length === 2) runsCount++; if (run.length > top.length) top = run.slice(); }
       else run = [];
     });
-    out.serie = { ok: top.length >= 2, count: top.length >= 2 ? top.length : 0, badge: top.length >= 2 ? top.length + '×' : '', s: top.length >= 2 ? top.length + ' matchs de suite avec 1+ but' : '', tier: top.length >= 3 ? 'leg' : 'gold', ms: top, isStreak: true };
+    out.serie = { ok: top.length >= 2, count: top.length >= 2 ? top.length : 0, badge: top.length >= 2 ? top.length + '×' : '', s: top.length >= 2 ? top.length + ' matchs de suite avec 1+ but' : (top.length ? top.length + ' / 2 matchs de suite' : ''), tier: top.length >= 3 ? 'leg' : 'gold', ms: top, isStreak: true, prog: { cur: Math.min(2, top.length), max: 2, lbl: top.length + ' / 2 matchs de suite' } };
 
     const gk = gkStats(sid, pid), cs = gk.csMatches;
     out.cs = { ok: cs.length > 0, count: cs.length, badge: cs.length > 1 ? '×' + cs.length : '', s: !cs.length ? '' : cs.length === 1 ? '0 but encaissé vs ' + (cs[0].m.adversaire || '?') : cs.length + ' passages sans but encaissé', tier: 'gold', ms: cs };
 
     const murN = Math.floor(gk.cs / 3);
-    out.mur = { ok: murN > 0, count: murN, badge: murN > 1 ? '×' + murN : '', s: murN > 0 ? gk.cs + ' clean sheets au goal' : (gk.cs ? gk.cs + ' / 3 clean sheets' : ''), tier: 'leg', ms: cs, tip: 'Réussir 3 clean sheets dans les cages (' + gk.cs + '/3)' };
+    out.mur = { ok: murN > 0, count: murN, badge: murN > 1 ? '×' + murN : '', s: murN > 0 ? gk.cs + ' clean sheets au goal' : (gk.cs ? gk.cs + ' / 3 clean sheets' : ''), tier: 'leg', ms: cs, tip: 'Réussir 3 clean sheets dans les cages (' + gk.cs + '/3)', prog: { cur: Math.min(3, gk.cs), max: 3, lbl: gk.cs + ' / 3 clean sheets' } };
 
     const postes = playerPostes(pid, sid);
-    out.couteau = { ok: postes.length >= 3, count: postes.length >= 3 ? 1 : 0, badge: postes.length >= 4 ? '4/4' : '', s: postes.length >= 3 ? postes.join(' · ') : (postes.length ? postes.length + ' / 3 postes' : ''), tier: postes.length >= 4 ? 'leg' : 'gold', ms: pm.slice(-8), tip: 'Jouer à 3 postes différents (' + postes.length + '/3)' };
+    out.couteau = { ok: postes.length >= 3, count: postes.length >= 3 ? 1 : 0, badge: postes.length >= 4 ? '4/4' : '', s: postes.length >= 3 ? postes.join(' · ') : (postes.length ? postes.length + ' / 3 postes' : ''), tier: postes.length >= 4 ? 'leg' : 'gold', ms: pm.slice(-8), tip: 'Jouer à 3 postes différents (' + postes.length + '/3)', prog: { cur: Math.min(3, postes.length), max: 3, lbl: postes.length + ' / 3 postes' } };
+    out.totalfoot = { ok: postes.length >= 4, count: postes.length >= 4 ? 1 : 0, badge: postes.length >= 4 ? '4/4' : '', s: postes.length >= 4 ? postes.join(' · ') : (postes.length ? postes.length + ' / 4 postes' : ''), tier: 'leg', ms: pm.slice(-8), tip: 'Jouer aux 4 postes différents (GB, DEF, MIL, ATT) (' + postes.length + '/4)', prog: { cur: Math.min(4, postes.length), max: 4, lbl: postes.length + ' / 4 postes' } };
 
-    /* V4.6 : nouveaux badges positifs (Super Sub, Le Décisif, Sang-froid, Éclair, Duo en or, Porte-bonheur) */
-    const superSubs = [], decisifs = [], sangFroids = [], eclairs = [];
+    /* V4.6 + V6.8 : nouveaux badges positifs (Super Sub, Le Décisif, Remontada 2+ buts, TAB, Sang-froid, Éclair, Duo en or, Porte-bonheur) */
+    const superSubs = [], decisifs = [], remontadas = [], tabButs = [], tabGlaces = [], tabWins = [], sangFroids = [], eclairs = [];
+    let tabButTot = 0, tabSaveTot = 0;
     pm.forEach(r => {
       const m = r.m, gs = goalsOf(m.id), sc = score(m), dur = matchDurationMin(m);
       const lateCut = Math.max(1, dur - Math.max(2, Math.round(dur * .2)));
@@ -348,12 +358,13 @@ function badgesFullOf(pid, sid) {
       /* Super Sub : non titulaire au coup d'envoi et décisif (but ou passe D) dans le match */
       if (hasCompoStart && !isStarter(m, pid) && (r.x.b > 0 || r.x.pd > 0)) superSubs.push(r);
       /* Analyse du scénario de score but par but */
-      let a = 0, b = 0, wasBehind = false, winGoal = null, lateHero = false, fastHero = false;
+      let a = 0, b = 0, wasBehind = false, minDiff = 0, winGoal = null, lateHero = false, fastHero = false;
       gs.forEach(g => {
         const prevDiff = a - b;
         if (g.camp === 'eux') b++; else a++;
         const diff = a - b;
         if (diff < 0) wasBehind = true;
+        if (diff < minDiff) minDiff = diff;
         if (diff <= 0) winGoal = null;
         else if (prevDiff <= 0 && diff > 0) winGoal = g;
         if (g.camp === 'nous' && g.buteur === pid && !g.special) {
@@ -363,20 +374,34 @@ function badgesFullOf(pid, sid) {
         }
       });
       if (sc.p > sc.c && wasBehind && winGoal && winGoal.camp === 'nous' && winGoal.buteur === pid && !winGoal.special) decisifs.push(r);
+      if (result(m) === 'V' && minDiff <= -2) remontadas.push(r);
       if (lateHero) sangFroids.push(r);
       if (fastHero) eclairs.push(r);
+      /* Tirs au but (V6.6 / V6.8) */
+      const T = tabNormalize(m.tab, tabDefaultN(m));
+      if (T) {
+        if (T.nous > T.eux) tabWins.push(r);
+        const myTabB = T.tirs.filter(x => x.camp === 'nous' && x.tireur === pid && x.ok).length;
+        const myTabS = T.tirs.filter(x => x.camp === 'eux' && x.gardien === pid && !x.ok).length;
+        if (myTabB > 0) { tabButTot += myTabB; tabButs.push(r); }
+        if (myTabS > 0) { tabSaveTot += myTabS; tabGlaces.push(r); }
+      }
     });
     out.supersub = { ok: superSubs.length > 0, count: superSubs.length, badge: superSubs.length > 1 ? '×' + superSubs.length : '', s: !superSubs.length ? '' : superSubs.length === 1 ? 'Décisif en entrant vs ' + (superSubs[0].m.adversaire || '?') : superSubs.length + ' entrées décisives', tier: 'gold', ms: superSubs };
     out.decisif = { ok: decisifs.length > 0, count: decisifs.length, badge: decisifs.length > 1 ? '×' + decisifs.length : '', s: !decisifs.length ? '' : decisifs.length === 1 ? 'Renversement vs ' + (decisifs[0].m.adversaire || '?') : decisifs.length + ' buts de la gagne après avoir été menés', tier: 'leg', ms: decisifs };
+    out.remontada = { ok: remontadas.length > 0, count: remontadas.length, badge: remontadas.length > 1 ? '×' + remontadas.length : '', s: !remontadas.length ? '' : remontadas.length === 1 ? 'Menés de 2+ buts vs ' + (remontadas[0].m.adversaire || '?') : remontadas.length + ' remontadas collectives', tier: 'leg', ms: remontadas };
+    out.tab_win = { ok: tabWins.length > 0, count: tabWins.length, badge: tabWins.length > 1 ? '×' + tabWins.length : '', s: !tabWins.length ? '' : tabWins.length === 1 ? 'Séance gagnée vs ' + (tabWins[0].m.adversaire || '?') : tabWins.length + ' séances gagnées aux TAB', tier: 'leg', ms: tabWins };
+    out.tab_but = { ok: tabButTot > 0, count: tabButTot, badge: tabButTot > 1 ? '×' + tabButTot : '', s: !tabButTot ? '' : tabButTot === 1 ? 'TAB marqué vs ' + (tabButs[0].m.adversaire || '?') : tabButTot + ' tirs au but marqués', tier: 'gold', ms: tabButs };
+    out.tab_glace = { ok: tabSaveTot > 0, count: tabSaveTot, badge: tabSaveTot > 1 ? '×' + tabSaveTot : '', s: !tabSaveTot ? '' : tabSaveTot === 1 ? 'Arrêt TAB vs ' + (tabGlaces[0].m.adversaire || '?') : tabSaveTot + ' arrêts aux TAB', tier: 'leg', ms: tabGlaces };
     out.sangfroid = { ok: sangFroids.length > 0, count: sangFroids.length, badge: sangFroids.length > 1 ? '×' + sangFroids.length : '', s: !sangFroids.length ? '' : sangFroids.length === 1 ? 'But décisif en fin de match vs ' + (sangFroids[0].m.adversaire || '?') : sangFroids.length + ' buts décisifs en fin de match', tier: 'gold', ms: sangFroids };
     out.eclair = { ok: eclairs.length > 0, count: eclairs.length, badge: eclairs.length > 1 ? '×' + eclairs.length : '', s: !eclairs.length ? '' : eclairs.length === 1 ? 'But éclair vs ' + (eclairs[0].m.adversaire || '?') : eclairs.length + ' buts dans les 2 premières min', tier: 'gold', ms: eclairs };
 
     const duo = playerComplice(pid, sid);
-    out.duo = { ok: !!(duo && duo.total >= 3), count: duo && duo.total >= 3 ? duo.total : 0, badge: duo && duo.total >= 3 ? '×' + duo.total : '', s: duo && duo.total >= 3 ? 'Avec ' + pname(duo.id) + ' (' + duo.total + ' buts ensemble)' : (duo ? duo.total + ' / 3 avec ' + pname(duo.id) : ''), tier: duo && duo.total >= 5 ? 'leg' : 'gold', ms: pm.filter(r => r.x.b > 0 || r.x.pd > 0).slice(-8), isStreak: true };
+    out.duo = { ok: !!(duo && duo.total >= 3), count: duo && duo.total >= 3 ? duo.total : 0, badge: duo && duo.total >= 3 ? '×' + duo.total : '', s: duo && duo.total >= 3 ? 'Avec ' + pname(duo.id) + ' (' + duo.total + ' buts ensemble)' : (duo ? duo.total + ' / 3 avec ' + pname(duo.id) : ''), tier: duo && duo.total >= 5 ? 'leg' : 'gold', ms: pm.filter(r => r.x.b > 0 || r.x.pd > 0).slice(-8), isStreak: true, prog: { cur: Math.min(3, duo ? duo.total : 0), max: 3, lbl: (duo ? duo.total : 0) + ' / 3 ensemble' } };
 
     let wRun = [], wTop = [];
     pm.forEach(r => { if (result(r.m) === 'V') { wRun.push(r); if (wRun.length > wTop.length) wTop = wRun.slice(); } else wRun = []; });
-    out.bonheur = { ok: wTop.length >= 3, count: wTop.length >= 3 ? wTop.length : 0, badge: wTop.length >= 3 ? wTop.length + '×' : '', s: wTop.length >= 3 ? wTop.length + ' victoires de suite' : '', tier: wTop.length >= 5 ? 'leg' : wTop.length >= 4 ? 'gold' : 'up', ms: wTop, isStreak: true };
+    out.bonheur = { ok: wTop.length >= 3, count: wTop.length >= 3 ? wTop.length : 0, badge: wTop.length >= 3 ? wTop.length + '×' : '', s: wTop.length >= 3 ? wTop.length + ' victoires de suite' : (wTop.length ? wTop.length + ' / 3 victoires de suite' : ''), tier: wTop.length >= 5 ? 'leg' : wTop.length >= 4 ? 'gold' : 'up', ms: wTop, isStreak: true, prog: { cur: Math.min(3, wTop.length), max: 3, lbl: wTop.length + ' / 3 victoires de suite' } };
 
     const firstB = pm.find(r => r.x.b > 0);
     out.firstb = { ok: !!firstB, count: firstB ? 1 : 0, badge: '', t: sid === '*' ? '1er but' : '1er but saison', s: firstB ? fdate(firstB.e.date) + ' vs ' + (firstB.m.adversaire || '?') : '', tier: 'up', ms: firstB ? [firstB] : [] };
@@ -385,20 +410,44 @@ function badgesFullOf(pid, sid) {
     out.firstp = { ok: !!firstP, count: firstP ? 1 : 0, badge: '', s: firstP ? fdate(firstP.e.date) + ' vs ' + (firstP.m.adversaire || '?') : '', tier: 'up', ms: firstP ? [firstP] : [] };
 
     const palM = st.mj >= 50 ? [50, 'leg'] : st.mj >= 25 ? [25, 'gold'] : st.mj >= 10 ? [10, 'up'] : null;
-    out.fidele = { ok: !!palM, count: palM ? 1 : 0, badge: palM ? palM[0] + '+' : '', s: palM ? st.mj + ' matchs disputés' : st.mj + ' / 10 MJ', tier: palM ? palM[1] : 'up', ms: pm.slice(-10), tip: 'Disputer 10 matchs (' + st.mj + '/10)' };
+    out.fidele = { ok: !!palM, count: palM ? 1 : 0, badge: palM ? palM[0] + '+' : '', s: palM ? st.mj + ' matchs disputés' : st.mj + ' / 10 MJ', tier: palM ? palM[1] : 'up', ms: pm.slice(-10), tip: 'Disputer 10 matchs (' + st.mj + '/10)', prog: { cur: Math.min(10, st.mj), max: 10, lbl: st.mj + ' / 10 matchs' } };
+
+    out.pilier = { ok: st.mj >= 35, count: st.mj >= 35 ? 1 : 0, badge: st.mj >= 35 ? '35+' : '', s: st.mj >= 35 ? st.mj + ' matchs disputés' : st.mj + ' / 35 matchs', tier: st.mj >= 50 ? 'leg' : 'up', ms: pm.slice(-10), tip: 'Disputer au moins 35 matchs avec l\'équipe (' + st.mj + '/35)', prog: { cur: Math.min(35, st.mj), max: 35, lbl: st.mj + ' / 35 matchs' } };
 
     const palB = st.b >= 50 ? [50, 'leg'] : st.b >= 25 ? [25, 'gold'] : st.b >= 10 ? [10, 'up'] : null;
-    out.serial = { ok: !!palB, count: palB ? 1 : 0, badge: palB ? palB[0] + '+' : '', s: palB ? st.b + ' buts marqués' : st.b + ' / 10 buts', tier: palB ? palB[1] : 'up', ms: pm.filter(r => r.x.b > 0).slice(-10), tip: 'Atteindre le cap des 10 buts (' + st.b + '/10)' };
+    out.serial = { ok: !!palB, count: palB ? 1 : 0, badge: palB ? palB[0] + '+' : '', s: palB ? st.b + ' buts marqués' : st.b + ' / 10 buts', tier: palB ? palB[1] : 'up', ms: pm.filter(r => r.x.b > 0).slice(-10), tip: 'Atteindre le cap des 10 buts (' + st.b + '/10)', prog: { cur: Math.min(10, st.b), max: 10, lbl: st.b + ' / 10 buts' } };
+
+    out.cap30 = { ok: st.b >= 30, count: st.b >= 30 ? 1 : 0, badge: st.b >= 30 ? '30+' : '', s: st.b >= 30 ? st.b + ' buts marqués' : st.b + ' / 30 buts', tier: st.b >= 40 ? 'leg' : 'up', ms: pm.filter(r => r.x.b > 0).slice(-10), tip: 'Atteindre 30 buts marqués sur la saison (' + st.b + '/30)', prog: { cur: Math.min(30, st.b), max: 30, lbl: st.b + ' / 30 buts' } };
+
+    out.altruiste = { ok: st.pd >= 25, count: st.pd >= 25 ? 1 : 0, badge: st.pd >= 25 ? '25+' : '', s: st.pd >= 25 ? st.pd + ' passes décisives' : st.pd + ' / 25 passes D', tier: st.pd >= 35 ? 'leg' : 'gold', ms: pm.filter(r => r.x.pd > 0).slice(-10), tip: 'Délivrer au moins 25 passes décisives sur la saison (' + st.pd + '/25)', prog: { cur: Math.min(25, st.pd), max: 25, lbl: st.pd + ' / 25 passes D' } };
 
     return BADGE_DEFS.map(def => Object.assign({}, def, out[def.id]));
   });
 }
 
+function medProgHtml(m) {
+  if (!m || !m.prog || !m.prog.max) return '';
+  const pct = Math.max(0, Math.min(100, Math.round(m.prog.cur / m.prog.max * 100)));
+  return '<div class="med-prog" aria-label="' + esc(m.prog.lbl || (m.prog.cur + '/' + m.prog.max)) + '"><i style="width:' + pct + '%"></i></div>';
+}
+function medLockedBtn(m) {
+  const pr = m.prog && m.prog.max ? ' data-pcur="' + m.prog.cur + '" data-pmax="' + m.prog.max + '" data-plbl="' + esc(m.prog.lbl || '') + '"' : '';
+  return '<button type="button" class="med-btn off" data-a="medOpen" data-id="' + esc(m.id || '') + '" data-t="' + esc(m.t) + '" data-s="' + esc(m.s || '') + '" data-tip="' + esc(m.tip || '') + '"' + pr + '><span class="rd-med off"><span class="em">' + m.em + '</span><span class="lk">🔒</span></span><b>' + esc(m.t) + '</b><small>' + esc(m.s || 'À débloquer') + '</small>' + medProgHtml(m) + '</button>';
+}
 function medalsOf(pid, sid) {
   return memo('med|' + sid + '|' + pid + '|' + (pid === reg('suivi') ? '1' : '0'), () => {
-    const all = badgesFullOf(pid, sid), pl = player(pid) || {};
+    const all = badgesFullOf(pid, sid), pl = player(pid) || {}, st = stats(sid, pid), gk = gkStats(sid, pid), pen = playerPenStats(pid, sid);
     const unlocked = all.filter(x => x.ok);
-    const locked = all.filter(x => !x.ok && (x.id !== 'cs' || pl.poste === 'GB' || gkStats(sid, pid).gm > 0) && !['mur', 'decisif', 'soulier', 'quad', 'trip', 'dblp', 'serie', 'supersub', 'sangfroid', 'eclair', 'duo'].includes(x.id) && (x.id !== 'serial' || stats(sid, pid).b > 0));
+    const locked = all.filter(x => !x.ok
+      && (x.id !== 'cs' || pl.poste === 'GB' || gk.gm > 0)
+      && (x.id !== 'tab_glace' || pl.poste === 'GB' || pen.subis > 0)
+      && !['mur', 'decisif', 'remontada', 'tab_win', 'soulier', 'quad', 'trip', 'dblp', 'serie', 'supersub', 'sangfroid', 'eclair', 'duo'].includes(x.id)
+      && (x.id !== 'serial' || st.b > 0)
+      && (x.id !== 'cap30' || st.b >= 10)
+      && (x.id !== 'altruiste' || st.pd >= 5)
+      && (x.id !== 'pilier' || st.mj >= 10)
+      && (x.id !== 'totalfoot' || playerPostes(pid, sid).length >= 3)
+    ).sort((a, b) => ((b.prog ? b.prog.cur / b.prog.max : 0) - (a.prog ? a.prog.cur / a.prog.max : 0)));
     return { unlocked, locked: locked.slice(0, 3) };
   });
 }
@@ -419,9 +468,13 @@ ACT.medOpen = (el, d) => {
   const def = BADGE_DEFS.find(b => b.id === d.id);
   const em = (def && def.em) || d.em || '🔒', ttl = (def && def.t) || d.t || 'Badge à débloquer', rule = d.tip || (def && def.tip) || '';
   if (!rule) return;
+  const pmax = num(d.pmax), pcur = num(d.pcur), pct = pmax > 0 ? Math.max(0, Math.min(100, Math.round(pcur / pmax * 100))) : 0;
+  const progSheet = pmax > 0
+    ? '<div class="bg-prog-sheet"><div class="lbl-row" style="font-size:12.5px"><b>Progression</b><span>' + esc(d.plbl || (pcur + ' / ' + pmax)) + ' (' + pct + ' %)</span></div><div class="med-prog big"><i style="width:' + pct + '%"></i></div></div>'
+    : '';
   openSheet('<div class="row" style="gap:12px"><span class="rd-med off"><span class="em">' + em + '</span><span class="lk">🔒</span></span>' +
     '<div style="flex:1;min-width:0"><h2 style="margin:0">' + esc(ttl) + '</h2><p class="mu" style="margin-top:2px">' + esc(d.s || 'Pas encore débloqué') + '</p></div></div>' +
-    '<div class="bg-rule"><b>🎯 Comment le débloquer</b><span>' + esc(rule) + '</span></div>' +
+    '<div class="bg-rule"><b>🎯 Comment le débloquer</b><span>' + esc(rule) + '</span></div>' + progSheet +
     '<button type="button" class="btn2" data-a="sheetClose">Fermer</button>');
 };
 function ring(pct, col, icon, val, lbl) {
@@ -492,9 +545,7 @@ function resumeStats(pid, sid, opts) {
       M.unlocked.forEach((m, i) => {
         h += '<button type="button" class="med-btn" data-a="exploit" data-i="' + i + '"><span class="rd-med ' + m.tier + '"><span class="em">' + m.em + '</span>' + (m.badge ? '<span class="x">' + esc(m.badge) + '</span>' : '') + '</span><b>' + esc(m.t) + '</b><small>' + esc(m.s) + '</small></button>';
       });
-      M.locked.forEach(m => {
-        h += '<button type="button" class="med-btn off" data-a="medOpen" data-id="' + esc(m.id || '') + '" data-t="' + esc(m.t) + '" data-s="' + esc(m.s || '') + '" data-tip="' + esc(m.tip) + '"><span class="rd-med off"><span class="em">' + m.em + '</span><span class="lk">🔒</span></span><b>' + esc(m.t) + '</b><small>' + esc(m.s || 'À débloquer') + '</small></button>';
-      });
+      M.locked.forEach(m => { h += medLockedBtn(m); });
       h += '</div>';
     }
   }
@@ -689,7 +740,7 @@ function badgesScreenHtml(palSid, pIds) {
         if (m.ok) {
           h += '<button type="button" class="med-btn" data-a="exploit" data-i="' + idxMap[m.id] + '"><span class="rd-med ' + m.tier + '"><span class="em">' + m.em + '</span>' + (m.badge ? '<span class="x">' + esc(m.badge) + '</span>' : '') + '</span><b>' + esc(m.t) + '</b><small>' + esc(m.s || 'Débloqué') + '</small></button>';
         } else {
-          h += '<button type="button" class="med-btn off" data-a="medOpen" data-id="' + esc(m.id) + '" data-t="' + esc(m.t) + '" data-s="' + esc(m.s || '') + '" data-tip="' + esc(m.tip) + '"><span class="rd-med off"><span class="em">' + m.em + '</span><span class="lk">🔒</span></span><b>' + esc(m.t) + '</b><small>' + esc(m.s || 'À débloquer') + '</small></button>';
+          h += medLockedBtn(m);
         }
       });
       h += '</div>';
