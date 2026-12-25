@@ -1,6 +1,6 @@
 /* Dans la Lucarne : données, synchronisation avec le Google Sheet, outils communs */
 'use strict';
-const VERSION_APP = '6.8';
+const VERSION_APP = '6.9';
 const API_URL = ((window.PFT_CONFIG || {}).apiUrl || '').trim();
 const TABLES = ['Reglages', 'Saisons', 'Joueurs', 'Rencontres', 'Matchs', 'Buts', 'Images', 'Parents', 'Propositions'];
 
@@ -68,7 +68,7 @@ const isCoach = () => userRole() === 'coach';
 const isAdmin = () => userRole() === 'admin';
 const canManage = () => isAdmin() || isCoach();
 /* actions permises en consultation parent (les autres sont cachées et bloquées ; le script refuse aussi) */
-const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'progMetric', 'sharePlayerProg', 'openCapsule', 'capOpt', 'capShare', 'capPrint', 'listFilter', 'listSeason', 'advCat', 'advSort', 'advToggle', 'openAdv', 'mTab', 'openEvent', 'openMatch', 'openLiveScore', 'lsTab', 'lsRefresh', 'lsSound', 'lsWake', 'lsReplay', 'lsAudioUnlock', 'palSeason', 'palSort', 'palTSeason', 'palCat', 'palTab', 'stCat', 'shareTeamStats', 'palBView', 'palBPick', 'palBInfo', 'palBStep', 'palBList', 'shareImg', 'shareTxt', 'shareCompo', 'shareFiche', 'recapRedac', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'medOpen', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'propEdit', 'editPlayer', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut', 'themeToggle', 'seasonOptOut', 'seasonBarClose', 'seasonBarGo', 'cView', 'sqView', 'sqPoste', 'playMatchHl', 'playEventHl', 'redacOpen', 'redacShare', 'pushEnable', 'pushDisable', 'pushTest', 'pushDismiss', 'pushGuide', 'pushXiaomi']);
+const RO_OK = new Set(['back', 'home', 'go', 'fSeason', 'fTab', 'progMetric', 'sharePlayerProg', 'openCapsule', 'openPlayerBook', 'capMode', 'capPlayer', 'capOpt', 'capShare', 'capPrint', 'listFilter', 'listSeason', 'advCat', 'advSort', 'advToggle', 'openAdv', 'mTab', 'openEvent', 'openMatch', 'openLiveScore', 'lsTab', 'lsRefresh', 'lsSound', 'lsWake', 'lsReplay', 'lsAudioUnlock', 'palSeason', 'palSort', 'palTSeason', 'palCat', 'palTab', 'stCat', 'shareTeamStats', 'palBView', 'palBPick', 'palBInfo', 'palBStep', 'palBList', 'shareImg', 'shareTxt', 'shareCompo', 'shareFiche', 'recapRedac', 'sheetClose', 'install', 'diag', 'exploit', 'exGo', 'medOpen', 'kidPick', 'kidOk', 'kidAdd', 'kidDel', 'kidSwitch', 'propPhoto', 'propEdit', 'editPlayer', 'accPaste', 'accLink', 'accAdmin', 'accEye', 'accOut', 'themeToggle', 'seasonOptOut', 'seasonBarClose', 'seasonBarGo', 'cView', 'sqView', 'sqPoste', 'playMatchHl', 'playEventHl', 'redacOpen', 'redacShare', 'pushEnable', 'pushDisable', 'pushTest', 'pushDismiss', 'pushGuide', 'pushXiaomi']);
 const RO_SCREENS = new Set(['home', 'list', 'event', 'match', 'live', 'livescore', 'squad', 'fiche', 'palmares', 'capsule', 'settings', 'welcome', 'acces']);
 /* écrans et actions réservés exclusivement à l'administrateur (refusés au Coach comme au Parent) */
 const ADMIN_ONLY_SCREENS = new Set(['setup', 'endSeason', 'parents', 'props', 'themes']);
@@ -1370,6 +1370,64 @@ function capsuleMinMatches() {
   const n = parseInt(raw, 10);
   return isNaN(n) || n < 0 ? 10 : n;
 }
+function playerPositiveTag(pl, st, gk, pr) {
+  let tag = '⭐ Toujours présent';
+  if (gk.cs >= 3 && (pl.poste === 'GB' || gk.gm >= 10)) tag = '🧤 Le Mur (' + gk.cs + ' CS)';
+  else if (pr.posList && pr.posList.length >= 3 && st.mj >= 15) tag = '💪 Couteau suisse';
+  else if (st.b >= 30 && st.b > st.pd) tag = '🔥 Buteur infatigable';
+  else if (st.pd >= 15) tag = '🎯 Le Maestro';
+  else if (st.mj <= 5 && st.b > 0 && st.pd > 0) tag = '🌟 Buteur & passeur';
+  else if (st.mj <= 5 && st.b > 0) tag = '✨ Débuts canons';
+  else if (pl.poste === 'GB' && gk.gm > 0) tag = '🧤 Rempart';
+  else if (st.b >= 12 && st.pd >= 10) tag = '⚡ Électron libre';
+  else if (st.b >= 10) tag = '🚀 Sens du but';
+  else if (pl.poste === 'DEF') tag = '🛡️ Roc défensif';
+  else if (st.b > 0) tag = '🔥 Grosse envie';
+  return tag;
+}
+function playerBookData(pid, sid) {
+  const pl = player(pid); if (!pl) return null;
+  const S = (sid !== '*' && DB.Saisons[sid]) || curSeason() || {};
+  const st = stats(sid, pid), gk = gkStats(sid, pid), pr = playerProgression(pid, sid);
+  const pen = playerPenStats(pid, sid), duo = playerComplice(pid, sid);
+  const pm = playedMatches(pid, sid);
+  const tag = playerPositiveTag(pl, st, gk, pr);
+  const bestMonth = (pr.months || []).slice().sort((a, b) => ((b.b + b.pd) - (a.b + a.pd)) || (b.mj - a.mj))[0] || null;
+  /* Top 3 matchs souvenirs (100% positifs : buts, passes D, CS, TAB, Remontada) */
+  const scored = pm.map(r => {
+    const m = r.m, sc = score(m), res = result(m), gs = goalsOf(m.id);
+    const gkP = matchGkPassages(m)[pid];
+    const isCs = !!(gkP && gkP.cs);
+    let a = 0, b = 0, minDiff = 0;
+    gs.forEach(g => { if (g.camp === 'eux') b++; else a++; if (a - b < minDiff) minDiff = a - b; });
+    const isRemontada = res === 'V' && minDiff <= -2;
+    const T = tabNormalize(m.tab, tabDefaultN(m));
+    const tabWin = !!(T && T.nous > T.eux);
+    const tabSav = T ? T.tirs.filter(x => x.camp === 'eux' && x.gardien === pid && !x.ok).length : 0;
+    const tabGol = T ? T.tirs.filter(x => x.camp === 'nous' && x.tireur === pid && x.ok).length : 0;
+    const pts = r.x.b * 3 + r.x.pd * 2.5 + (isCs ? 4 : 0) + (isRemontada ? 4 : 0) + (tabWin ? 3 : 0) + tabSav * 4 + tabGol * 2 + (res === 'V' ? 1 : 0);
+    const tags = [];
+    if (r.x.b > 0) tags.push('⚽' + (r.x.b > 1 ? '×' + r.x.b : ''));
+    if (r.x.pd > 0) tags.push('👟' + (r.x.pd > 1 ? '×' + r.x.pd : ''));
+    if (isCs) tags.push('🧤 CS');
+    if (tabSav > 0) tags.push('🧤 TAB');
+    if (tabGol > 0) tags.push('🥅 TAB');
+    if (isRemontada) tags.push('💪 Remontada');
+    else if (tabWin) tags.push('🏅 TAB');
+    return { pts, adv: m.adversaire || '?', date: fdate(r.e.date), sc: sc.p + '–' + sc.c, res, tags: tags.join('  '), rawDate: String(r.e.date || '') };
+  }).filter(x => x.pts > 0).sort((a, b) => (b.pts - a.pts) || b.rawDate.localeCompare(a.rawDate));
+  return {
+    season: S, sid,
+    player: { id: pl.id, nom: pl.nom, numero: pl.numero || '', poste: pl.poste || 'MIL', posteLbl: posteLbl(pl.poste) },
+    tag, st, gk, pen,
+    ratio: st.mj ? (st.b + st.pd) / st.mj : 0,
+    winPct: st.mj ? Math.round(st.v / st.mj * 100) : 0,
+    posList: pr.posList || [],
+    months: pr.months || [], bestMonth,
+    duo: duo ? { nom: pname(duo.id), total: duo.total } : null,
+    bestMatches: scored.slice(0, 3)
+  };
+}
 function seasonCapsuleData(sid) {
   const S = (sid !== '*' && DB.Saisons[sid]) || curSeason() || {};
   const A = teamAnalytics(sid, 'all');
@@ -1381,18 +1439,7 @@ function seasonCapsuleData(sid) {
   const minM = capsuleMinMatches();
   const allPlayers = Array.from(ids).map(player).filter(Boolean).map(pl => {
     const st = stats(sid, pl.id), gk = gkStats(sid, pl.id), pr = playerProgression(pl.id, sid);
-    let tag = '⭐ Toujours présent';
-    if (gk.cs >= 3 && (pl.poste === 'GB' || gk.gm >= 10)) tag = '🧤 Le Mur (' + gk.cs + ' CS)';
-    else if (pr.posList.length >= 3 && st.mj >= 15) tag = '💪 Couteau suisse';
-    else if (st.b >= 30 && st.b > st.pd) tag = '🔥 Buteur infatigable';
-    else if (st.pd >= 15) tag = '🎯 Le Maestro';
-    else if (st.mj <= 5 && st.b > 0 && st.pd > 0) tag = '🌟 Buteur & passeur';
-    else if (st.mj <= 5 && st.b > 0) tag = '✨ Débuts canons';
-    else if (pl.poste === 'GB' && gk.gm > 0) tag = '🧤 Rempart';
-    else if (st.b >= 12 && st.pd >= 10) tag = '⚡ Électron libre';
-    else if (st.b >= 10) tag = '🚀 Sens du but';
-    else if (pl.poste === 'DEF') tag = '🛡️ Roc défensif';
-    else if (st.b > 0) tag = '🔥 Grosse envie';
+    const tag = playerPositiveTag(pl, st, gk, pr);
     return {
       id: pl.id, nom: pl.nom, numero: pl.numero || '', poste: pl.poste || 'MIL',
       mj: st.mj, b: st.b, pd: st.pd, gkCs: gk.cs, tag

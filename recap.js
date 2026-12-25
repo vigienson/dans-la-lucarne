@@ -1657,5 +1657,339 @@
     return canvas;
   }
 
-  window.DLL_RECAP = { drawRecap, drawCompo, drawFiche, drawTeamStats, drawPlayerProg, drawCapsule, pick, W, H };
+  /* V6.9 : Carnet / Poster souvenir individuel (A4 / PDF & WhatsApp 9:16, police Barlow droite) */
+  function drawPlayerBook(canvas, D) {
+    const isWa = D.fmt === 'wa';
+    const light = D.theme === 'light';
+    const FM = '"Barlow",-apple-system,"Segoe UI",Roboto,sans-serif';
+    const CW_ALL = isWa ? 1080 : 1240;
+    const PADX = isWa ? 36 : 48;
+    const INNER = CW_ALL - PADX * 2;
+    const c1 = (D.club && D.club.c1) || '#2A4B71';
+    const c2 = (D.club && D.club.c2) || '#E5D52B';
+    const C = light ? {
+      bg0: '#FFFFFF', bg1: '#F3F6FA', tx: '#132540', mut: '#51657F',
+      gold: '#1E3F73', win: '#128547', loss: '#C62828', boot: '#0284C7',
+      box: '#FFFFFF', boxBd: '#CBD6E4', accentBd: '#2A4B71',
+      barTrack: '#E3EAF3', chipBg: '#EAF0F7', div: 'rgba(19,37,64,.16)'
+    } : {
+      bg0: shade(c1, .68), bg1: '#091326', tx: '#F4F7FC', mut: '#9EB3D4',
+      gold: '#F5C542', win: '#4CD08A', loss: '#FF786E', boot: '#5AC8FA',
+      box: 'rgba(17,33,64,.78)', boxBd: 'rgba(255,255,255,.12)', accentBd: 'rgba(245,197,66,.46)',
+      barTrack: 'rgba(255,255,255,.08)', chipBg: 'rgba(255,255,255,.09)', div: 'rgba(255,255,255,.14)'
+    };
+
+    const CH_ALL = isWa ? 1920 : 1754;
+    canvas.width = CW_ALL; canvas.height = CH_ALL;
+    const x = canvas.getContext('2d');
+    const bg = x.createLinearGradient(0, 0, 0, CH_ALL);
+    bg.addColorStop(0, C.bg0);
+    if (!light) bg.addColorStop(.42, '#0F2340');
+    bg.addColorStop(1, C.bg1);
+    x.fillStyle = bg; x.fillRect(0, 0, CW_ALL, CH_ALL);
+    if (!light) {
+      glow(x, CW_ALL * .82, 150, 580, c2, .14);
+      glow(x, CW_ALL * .18, 360, 520, '#3868D8', .14);
+      glow(x, CW_ALL * .5, CH_ALL * .7, 740, c1, .1);
+    } else {
+      x.strokeStyle = c1; x.lineWidth = 6; rr(x, 16, 16, CW_ALL - 32, CH_ALL - 32, 26); x.stroke();
+    }
+
+    const box = (bx, by, bw, bh, rad, bd) => {
+      x.save();
+      if (!light) { x.shadowColor = 'rgba(0,0,0,.24)'; x.shadowBlur = 18; x.shadowOffsetY = 6; }
+      x.fillStyle = C.box; rr(x, bx, by, bw, bh, rad || 22); x.fill();
+      x.shadowColor = 'transparent';
+      x.lineWidth = 1.6; x.strokeStyle = bd || C.boxBd; x.stroke();
+      x.restore();
+    };
+    const vndInline = (cx, cy, v, n, d, sz, gap, alignRight) => {
+      const parts = [[v + 'V', C.win], ['·', C.mut, .72], [n + 'N', C.mut], ['·', C.mut, .72], [d + 'D', C.loss]];
+      let tw = 0;
+      parts.forEach((p, i) => { x.font = '800 ' + Math.round(sz * (p[2] || 1)) + 'px ' + FM; tw += x.measureText(p[0]).width + (i < parts.length - 1 ? gap : 0); });
+      let px = alignRight ? cx - tw : cx - tw / 2;
+      x.textAlign = 'left'; x.textBaseline = 'middle';
+      parts.forEach((p, i) => { x.font = '800 ' + Math.round(sz * (p[2] || 1)) + 'px ' + FM; x.fillStyle = p[1]; x.fillText(p[0], px, cy); px += x.measureText(p[0]).width + gap; });
+    };
+
+    const P = D.player || {};
+    const st = D.st || { mj: 0, v: 0, n: 0, d: 0, b: 0, pd: 0 };
+    const gk = D.gk || { gm: 0, cs: 0 };
+    const pen = D.pen || { tirs: 0, marques: 0, pct: 0, subis: 0, arrets: 0, pctArret: 0 };
+    const fr = v => String(v).replace('.', ',');
+
+    /* 1. En-tête */
+    let y = PADX + 6;
+    const lgS = isWa ? 92 : 104;
+    if (D.club && D.club.logo) {
+      x.save(); x.beginPath(); x.arc(PADX + lgS / 2, y + lgS / 2 + 8, lgS / 2, 0, Math.PI * 2); x.clip();
+      x.drawImage(D.club.logo, PADX, y + 8, lgS, lgS); x.restore();
+      x.beginPath(); x.arc(PADX + lgS / 2, y + lgS / 2 + 8, lgS / 2, 0, Math.PI * 2);
+      x.lineWidth = 3; x.strokeStyle = light ? c1 : c2; x.stroke();
+    } else {
+      x.beginPath(); x.arc(PADX + lgS / 2, y + lgS / 2 + 8, lgS / 2, 0, Math.PI * 2);
+      x.fillStyle = c1; x.fill(); x.lineWidth = 3; x.strokeStyle = c2; x.stroke();
+      x.fillStyle = c2; x.font = '800 22px ' + FM; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillText((D.club && D.club.abrev) || 'CLUB', PADX + lgS / 2, y + lgS / 2 + 9);
+    }
+
+    const txL = PADX + lgS + 24;
+    x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+    x.fillStyle = C.gold; x.font = '700 ' + (isWa ? 19 : 21) + 'px ' + FM;
+    x.fillText('📘 CARNET SOUVENIR · ' + String(D.seasonLbl || '').toUpperCase(), txL, y + 34);
+    x.fillStyle = C.tx;
+    const titleStr = String(P.nom || 'JOUEUR').toUpperCase() + (P.numero ? ' · N°' + P.numero : '');
+    fit(x, titleStr, INNER - lgS - 300, isWa ? 52 : 62, '800', FM, false);
+    x.fillText(titleStr, txL, y + (isWa ? 92 : 102));
+    x.fillStyle = C.mut; x.font = '500 ' + (isWa ? 20 : 22) + 'px ' + FM;
+    x.fillText([D.club && D.club.name, D.club && D.club.cat, P.posteLbl].filter(Boolean).join(' · '), txL, y + (isWa ? 128 : 138));
+
+    /* Bilan V-N-D du joueur à droite */
+    vndInline(CW_ALL - PADX, y + 58, st.v, st.n, st.d, isWa ? 34 : 40, 8, true);
+    x.textAlign = 'right'; x.textBaseline = 'middle'; x.fillStyle = C.mut; x.font = '600 ' + (isWa ? 20 : 22) + 'px ' + FM;
+    x.fillText(st.mj + ' match' + (st.mj > 1 ? 's' : '') + ' · ' + D.winPct + ' % V', CW_ALL - PADX, y + 106);
+
+    y += (isWa ? 156 : 166);
+    x.strokeStyle = C.div; x.lineWidth = 2; x.beginPath(); x.moveTo(PADX, y); x.lineTo(CW_ALL - PADX, y); x.stroke();
+    y += 24;
+
+    /* 2. Bloc 1 : Grande carte FUT collector + Profil & 6 KPIs */
+    const heroH = isWa ? 452 : 458;
+    box(PADX, y, INNER, heroH, 26, C.accentBd);
+    const drawW = isWa ? 276 : 292;
+    const drawH = Math.round(drawW * 534 / 380);
+    const cxCard = PADX + 26, cyCard = y + Math.round((heroH - drawH) / 2);
+    if (D.card && D.card.width) {
+      x.save();
+      if (!light) { x.shadowColor = 'rgba(0,0,0,.42)'; x.shadowBlur = 24; x.shadowOffsetY = 10; }
+      x.drawImage(D.card, cxCard, cyCard, drawW, drawH);
+      x.restore();
+    }
+
+    const rX = cxCard + drawW + 28, rW = PADX + INNER - rX - 24;
+    /* Surnom positif + postes (pill auto-dimensionnée) */
+    const tagStr = String(D.tag || '⭐ Joueur de l\'équipe');
+    x.font = '800 21px ' + FM;
+    const tagPillW = Math.min(rW - (rW > 460 ? 250 : 0), Math.max(200, x.measureText(tagStr).width + 40));
+    x.fillStyle = light ? '#EAF0F7' : 'rgba(245,197,66,.16)';
+    rr(x, rX, y + 28, tagPillW, 46, 23); x.fill();
+    x.strokeStyle = C.accentBd; x.lineWidth = 1.6; x.stroke();
+    x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = C.gold;
+    fit(x, tagStr, tagPillW - 32, 21, '800', FM);
+    x.fillText(tagStr, rX + 18, y + 51);
+
+    if ((D.posList || []).length) {
+      x.textAlign = 'right'; x.fillStyle = C.mut; x.font = '600 18px ' + FM;
+      const pTxt = 'Postes : ' + D.posList.join(' · ');
+      if (rW > 460) x.fillText(pTxt, rX + rW - 4, y + 51);
+      else { x.textAlign = 'left'; x.fillText(pTxt, rX + 6, y + 96); }
+    }
+
+    /* 6 KPIs (3 cols × 2 lignes) */
+    const kTop = y + (rW > 460 ? 96 : 114);
+    const kg = 14, kCols = 3, kw = (rW - kg * (kCols - 1)) / kCols, kh = isWa ? 132 : 138;
+    const extra6 = (pen.tirs > 0 || pen.subis > 0)
+      ? [pen.tirs > 0 ? pen.marques + '/' + pen.tirs : pen.arrets + '/' + pen.subis, pen.tirs > 0 ? '🎯 TAB marqués' : '🧤 TAB arrêtés', C.gold]
+      : (gk.cs > 0 ? [String(gk.cs), '🧤 Clean sheets', C.win] : [String(st.b + st.pd), '⚡ G/A total', C.gold]);
+    const kpis = [
+      [String(st.mj), 'Matchs joués', C.tx],
+      [String(st.b), '⚽ Buts marqués', C.gold],
+      [String(st.pd), '👟 Passes déc.', C.boot],
+      [fr(D.ratio.toFixed(2)), 'Ratio G/A · m.', C.tx],
+      [D.winPct + '%', 'Victoires', C.win],
+      extra6
+    ];
+    kpis.forEach((k, i) => {
+      const col = i % 3, row = Math.floor(i / 3);
+      const bx = rX + col * (kw + kg), by = kTop + row * (kh + kg);
+      x.fillStyle = light ? '#F3F6FA' : 'rgba(255,255,255,.06)';
+      rr(x, bx, by, kw, kh, 18); x.fill();
+      x.strokeStyle = C.boxBd; x.lineWidth = 1.2; x.stroke();
+      x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillStyle = k[2]; fit(x, k[0], kw - 18, isWa ? 42 : 48, '800', FM);
+      x.fillText(k[0], bx + kw / 2, by + kh * .42);
+      x.fillStyle = C.mut; fit(x, k[1], kw - 14, isWa ? 16 : 18, '600', FM);
+      x.fillText(k[1], bx + kw / 2, by + kh * .78);
+    });
+
+    /* Sous-ligne postes si étroit ou rappel TAB */
+    if (pen.subis > 0 && pen.tirs > 0) {
+      x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = C.mut; x.font = '600 18px ' + FM;
+      x.fillText('🧤 Gardien aux TAB : ' + pen.arrets + '/' + pen.subis + ' arrêt' + (pen.arrets > 1 ? 's' : '') + ' (' + pen.pctArret + ' %)', rX + 4, y + heroH - 26);
+    } else if (gk.cs > 0 && (pen.tirs > 0 || pen.subis > 0)) {
+      x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = C.mut; x.font = '600 18px ' + FM;
+      x.fillText('🧤 ' + gk.cs + ' clean sheet' + (gk.cs > 1 ? 's' : '') + ' · ' + gk.gm + ' match' + (gk.gm > 1 ? 's' : '') + ' au goal', rX + 4, y + heroH - 26);
+    } else {
+      x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = C.mut; x.font = '500 17px ' + FM;
+      x.fillText('Une belle saison sous les couleurs de ' + ((D.club && D.club.name) || 'l\'équipe') + ' !', rX + rW / 2, y + heroH - 26);
+    }
+
+    y += heroH + 22;
+
+    /* 3. Bloc 2 : Évolution mois par mois (Buts + Passes D) */
+    const evoH = isWa ? 290 : 254;
+    box(PADX, y, INNER, evoH, 22);
+    x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = C.gold; x.font = '700 20px ' + FM;
+    x.fillText('📈 ÉVOLUTION MOIS PAR MOIS', PADX + 24, y + 32);
+    /* Légende */
+    x.textAlign = 'right'; x.font = '600 17px ' + FM;
+    x.fillStyle = C.gold; x.fillText('● Buts', CW_ALL - PADX - 130, y + 32);
+    x.fillStyle = C.boot; x.fillText('● Passes D', CW_ALL - PADX - 24, y + 32);
+
+    const ms = D.months || [];
+    if (ms.length) {
+      const maxVal = Math.max(1, ...ms.map(m => Math.max(m.b || 0, m.pd || 0)));
+      const slotW = (INNER - 64) / ms.length;
+      const barW = Math.min(28, Math.max(14, Math.floor(slotW * .26)));
+      const baseY = y + evoH - 58, maxH = evoH - 128;
+      x.strokeStyle = C.div; x.lineWidth = 1.4;
+      x.beginPath(); x.moveTo(PADX + 24, baseY); x.lineTo(CW_ALL - PADX - 24, baseY); x.stroke();
+      ms.forEach((m, i) => {
+        const cx = PADX + 32 + slotW * (i + .5);
+        const isBest = D.bestMonth && m.key === D.bestMonth.key;
+        const bh = Math.max(m.b > 0 ? 10 : 3, Math.round((m.b || 0) / maxVal * maxH));
+        const ph = Math.max(m.pd > 0 ? 10 : 3, Math.round((m.pd || 0) / maxVal * maxH));
+        x.fillStyle = light ? '#1E3F73' : '#F5C542';
+        rr(x, cx - barW - 3, baseY - bh, barW, bh, 6); x.fill();
+        x.fillStyle = C.boot;
+        rr(x, cx + 3, baseY - ph, barW, ph, 6); x.fill();
+        x.textAlign = 'center'; x.textBaseline = 'bottom'; x.font = '700 17px ' + FM;
+        if (m.b > 0) { x.fillStyle = C.tx; x.fillText(String(m.b), cx - barW / 2 - 3, baseY - bh - 4); }
+        if (m.pd > 0) { x.fillStyle = C.boot; x.fillText(String(m.pd), cx + barW / 2 + 3, baseY - ph - 4); }
+        x.textBaseline = 'top'; x.fillStyle = isBest ? C.gold : C.tx; x.font = '700 18px ' + FM;
+        x.fillText(m.lbl + (isBest ? ' ★' : ''), cx, baseY + 8);
+        x.fillStyle = C.mut; x.font = '500 15px ' + FM;
+        x.fillText(m.mj + ' m.', cx, baseY + 30);
+      });
+    } else {
+      x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = C.mut; x.font = '500 20px ' + FM;
+      x.fillText('Les stats mensuelles apparaîtront dès le premier match.', CW_ALL / 2, y + evoH / 2 + 10);
+    }
+
+    y += evoH + 22;
+
+    /* 4. Bloc 3 : Salle des badges débloqués */
+    const badges = D.badges || [], totalBadges = D.totalBadges || 29;
+    const maxShow = isWa ? 12 : 14;
+    const showB = badges.slice(0, maxShow);
+    const bCols = isWa ? 4 : 7;
+    const bRows = Math.max(1, Math.ceil(showB.length / bCols));
+    const bRowH = isWa ? 106 : 114;
+    const badgeH = 78 + bRows * bRowH;
+    box(PADX, y, INNER, badgeH, 22);
+    x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = C.gold; x.font = '700 20px ' + FM;
+    x.fillText('🎖️ SALLE DES BADGES', PADX + 24, y + 32);
+    x.textAlign = 'right'; x.fillStyle = C.tx; x.font = '800 20px ' + FM;
+    x.fillText(badges.length + ' / ' + totalBadges + ' débloqués' + (badges.length > maxShow ? ' (+' + (badges.length - maxShow) + ')' : ''), CW_ALL - PADX - 24, y + 32);
+
+    if (showB.length) {
+      const bgap = 12, bw = (INNER - 48 - bgap * (bCols - 1)) / bCols, tileH = bRowH - 12;
+      showB.forEach((b, i) => {
+        const r = Math.floor(i / bCols), c = i % bCols;
+        const bx = PADX + 24 + c * (bw + bgap), by = y + 64 + r * bRowH;
+        const tCol = b.tier === 'leg' ? '#F5C542' : b.tier === 'gold' ? '#E8A838' : '#4CD08A';
+        x.fillStyle = light ? '#F5F7FA' : 'rgba(255,255,255,.06)';
+        rr(x, bx, by, bw, tileH, 16); x.fill();
+        x.strokeStyle = b.tier === 'leg' ? tCol : C.boxBd; x.lineWidth = b.tier === 'leg' ? 1.8 : 1.2; x.stroke();
+        x.textAlign = 'center'; x.textBaseline = 'middle';
+        x.fillStyle = '#FFFFFF';
+        x.font = '400 ' + (isWa ? 32 : 36) + 'px "Apple Color Emoji","Segoe UI Emoji",sans-serif';
+        x.fillText(b.em || '🏅', bx + bw / 2, by + tileH * .38);
+        x.fillStyle = C.tx; fit(x, b.t || '', bw - 12, 15, '700', FM);
+        x.fillText(b.t || '', bx + bw / 2, by + tileH * .76);
+        if (b.badge) {
+          x.fillStyle = tCol; rr(x, bx + bw - 42, by + 6, 36, 20, 10); x.fill();
+          x.fillStyle = '#141108'; x.font = '800 12px ' + FM;
+          x.fillText(b.badge, bx + bw - 24, by + 16);
+        }
+      });
+    } else {
+      x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = C.mut; x.font = '500 20px ' + FM;
+      x.fillText('Les premiers badges arrivent très bientôt !', CW_ALL / 2, y + badgeH / 2 + 12);
+    }
+
+    y += badgeH + 22;
+
+    /* 5. Bloc 4 : Duo complice & Matchs souvenirs (empilé WA, côte-à-côte A4) */
+    const remH = CH_ALL - y - 92;
+    const mList = D.bestMatches || [];
+    if (isWa) {
+      const duoH = 122;
+      box(PADX, y, INNER, duoH, 22);
+      x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = C.gold; x.font = '700 20px ' + FM;
+      x.fillText('🤝 MEILLEUR DUO COMPLICE', PADX + 24, y + 30);
+      if (D.duo) {
+        x.fillStyle = C.tx; fit(x, P.nom + '  &  ' + D.duo.nom, INNER - 200, 30, '800', FM);
+        x.fillText(P.nom + '  &  ' + D.duo.nom, PADX + 24, y + 78);
+        x.textAlign = 'right'; x.fillStyle = C.gold; x.font = '800 30px ' + FM;
+        x.fillText(D.duo.total + ' buts', CW_ALL - PADX - 24, y + 78);
+      } else {
+        x.fillStyle = C.mut; x.font = '500 20px ' + FM; x.fillText('En cours de construction avec l\'équipe !', PADX + 24, y + 78);
+      }
+      const msY = y + duoH + 18, msH = Math.max(210, Math.min(280, remH - duoH - 18));
+      box(PADX, msY, INNER, msH, 22);
+      x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = C.gold; x.font = '700 20px ' + FM;
+      x.fillText('⭐ MATCHS SOUVENIRS', PADX + 24, msY + 32);
+      mList.forEach((m, i) => {
+        const my = msY + 80 + i * Math.min(58, (msH - 96) / Math.max(1, mList.length));
+        const rCol = m.res === 'V' ? C.win : m.res === 'D' ? C.loss : C.mut;
+        x.fillStyle = rCol; rr(x, PADX + 24, my - 18, 36, 36, 10); x.fill();
+        x.textAlign = 'center'; x.fillStyle = '#FFFFFF'; x.font = '800 20px ' + FM; x.fillText(m.res, PADX + 42, my + 1);
+        x.textAlign = 'left'; x.fillStyle = C.tx; fit(x, 'vs ' + m.adv + ' (' + m.sc + ')', INNER - 340, 21, '700', FM);
+        x.fillText('vs ' + m.adv + ' (' + m.sc + ')', PADX + 74, my - 6);
+        x.fillStyle = C.mut; x.font = '500 16px ' + FM; x.fillText(m.date, PADX + 74, my + 16);
+        x.textAlign = 'right'; x.fillStyle = C.gold; x.font = '700 19px ' + FM; x.fillText(m.tags, CW_ALL - PADX - 24, my + 1);
+      });
+    } else {
+      const duoW = Math.round(INNER * .37), msW = INNER - duoW - 18;
+      const bH = Math.max(220, Math.min(340, remH));
+      box(PADX, y, duoW, bH, 22);
+      x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = C.gold; x.font = '700 20px ' + FM;
+      x.fillText('🤝 DUO COMPLICE', PADX + duoW / 2, y + 36);
+      if (D.duo) {
+        x.fillStyle = C.tx; fit(x, P.nom + ' & ' + D.duo.nom, duoW - 36, 32, '800', FM);
+        x.fillText(P.nom + ' & ' + D.duo.nom, PADX + duoW / 2, y + bH * .44);
+        x.fillStyle = C.gold; x.font = '800 48px ' + FM;
+        x.fillText(String(D.duo.total), PADX + duoW / 2, y + bH * .66);
+        x.fillStyle = C.mut; x.font = '600 18px ' + FM;
+        x.fillText('buts combinés ensemble', PADX + duoW / 2, y + bH * .84);
+      } else {
+        x.fillStyle = C.mut; x.font = '500 19px ' + FM;
+        x.fillText('Pas encore de duo', PADX + duoW / 2, y + bH * .54);
+      }
+      const mx = PADX + duoW + 18;
+      box(mx, y, msW, bH, 22);
+      x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = C.gold; x.font = '700 20px ' + FM;
+      x.fillText('⭐ MATCHS SOUVENIRS', mx + 24, y + 36);
+      if (mList.length) {
+        const step = Math.min(72, (bH - 92) / Math.max(1, mList.length));
+        mList.forEach((m, i) => {
+          const my = y + 90 + i * step;
+          const rCol = m.res === 'V' ? C.win : m.res === 'D' ? C.loss : C.mut;
+          x.fillStyle = rCol; rr(x, mx + 24, my - 19, 38, 38, 10); x.fill();
+          x.textAlign = 'center'; x.fillStyle = '#FFFFFF'; x.font = '800 20px ' + FM; x.fillText(m.res, mx + 43, my + 1);
+          x.textAlign = 'left'; x.fillStyle = C.tx; fit(x, 'vs ' + m.adv + ' (' + m.sc + ')', msW - 290, 22, '700', FM);
+          x.fillText('vs ' + m.adv + ' (' + m.sc + ')', mx + 76, my - 6);
+          x.fillStyle = C.mut; x.font = '500 17px ' + FM; x.fillText(m.date, mx + 76, my + 16);
+          x.textAlign = 'right'; x.fillStyle = C.gold; x.font = '700 19px ' + FM; x.fillText(m.tags, mx + msW - 24, my + 1);
+        });
+      } else {
+        x.textAlign = 'center'; x.fillStyle = C.mut; x.font = '500 19px ' + FM;
+        x.fillText('Aucun match enregistré pour le moment.', mx + msW / 2, y + bH * .54);
+      }
+    }
+
+    /* Footer */
+    x.strokeStyle = C.div; x.lineWidth = 1.5;
+    x.beginPath(); x.moveTo(PADX, CH_ALL - 46); x.lineTo(CW_ALL / 2 - 170, CH_ALL - 46); x.stroke();
+    x.beginPath(); x.moveTo(CW_ALL / 2 + 170, CH_ALL - 46); x.lineTo(CW_ALL - PADX, CH_ALL - 46); x.stroke();
+    x.fillStyle = C.mut; x.font = '700 20px ' + FM; x.textAlign = 'center'; x.textBaseline = 'middle';
+    if (D.appIcon) {
+      x.save(); rr(x, CW_ALL / 2 - 142, CH_ALL - 64, 36, 36, 8); x.clip(); x.drawImage(D.appIcon, CW_ALL / 2 - 142, CH_ALL - 64, 36, 36); x.restore();
+    }
+    x.fillText('DANS LA LUCARNE', CW_ALL / 2 + 18, CH_ALL - 45);
+    return canvas;
+  }
+
+  window.DLL_RECAP = { drawRecap, drawCompo, drawFiche, drawTeamStats, drawPlayerProg, drawCapsule, drawPlayerBook, pick, W, H };
 })();
