@@ -17,7 +17,10 @@ function anLoadOpts() {
     simFmt: saved.simFmt || '5',
     simForm: saved.simForm || '',
     simPlaces: saved.simPlaces && typeof saved.simPlaces === 'object' ? saved.simPlaces : null,
-    simPick: null
+    simPick: null,
+    postesView: saved.postesView === 'role' ? 'role' : 'player',
+    postesRole: ['GB', 'DEF', 'MIL', 'ATT'].includes(saved.postesRole) ? saved.postesRole : 'ATT',
+    postesShowEmpty: false
   };
 }
 const AN = anLoadOpts();
@@ -35,7 +38,9 @@ function anSaveOpts() {
       scoutKey: AN.scoutKey,
       simFmt: AN.simFmt,
       simForm: AN.simForm,
-      simPlaces: AN.simPlaces
+      simPlaces: AN.simPlaces,
+      postesView: AN.postesView,
+      postesRole: AN.postesRole
     });
   } catch (e) {}
 }
@@ -506,9 +511,12 @@ function computeCoachAnalysis(opts) {
   }
 
   const opponents = Object.values(oppMap).sort((a, b) => b.matches - a.matches || b.lastDate.localeCompare(a.lastDate));
+  const totFormMin = formations.reduce((s, f) => s + f.min, 0);
+  const totFormGa = formations.reduce((s, f) => s + f.ga, 0);
+  const teamEnc10 = totFormMin > 0 ? totFormGa / (totFormMin / 10) : 0;
 
   return {
-    totalM, v, n, d, gf, ga, assists, assistPct,
+    totalM, v, n, d, gf, ga, assists, assistPct, teamEnc10,
     histCount, startOnlyCount, excludedOldCount, onlyLiveHist,
     roleMap, allRoleRows, formations, duos, pairs, subImpacts,
     timing, halves, equity, forces, axes, opponents, byCat,
@@ -712,44 +720,148 @@ function analyseScreenHtml() {
         : 'Priorité aux joueurs ayant moins joué récemment ou découvrant le poste.') + '</p></div>';
   }
 
-  // -------------------- TAB 2 : MATRICE JOUEUR × POSTE --------------------
+  // -------------------- TAB 2 : RENDEMENT PAR JOUEUR / PAR POSTE (V6.10) --------------------
   if (AN.tab === 'postes') {
     const squad = roster(sid === '*' ? reg('saison') : sid);
-    h += '<div class="card" style="gap:10px"><div class="lbl-row"><p class="lbl" style="margin:0">📊 Rendement par joueur &amp; par poste</p>' +
-      '<span class="mu" style="font-size:11px">' + (AN.weighted ? 'Score /100' : '+/− par 10\'') + '</span></div>';
-    squad.forEach(pl => {
-      const rObj = A.roleMap[pl.id] || {};
-      const rows = ['GB', 'DEF', 'MIL', 'ATT'].map(rl => rObj[rl]).filter(Boolean);
-      const qRows = rows.filter(r => r.matches >= A.minM);
-      const best = (qRows.length ? qRows : rows).slice().sort((a, b) => b.score - a.score)[0];
-      const pt = A.equity.find(e => e.id === pl.id);
-      const poly = pt && pt.roles && pt.roles.size >= 3;
-      h += '<div class="an-pl-card">' +
-        '<div class="an-pl-head"><b>' + (pl.numero ? '<span class="an-num">' + esc(pl.numero) + '</span>' : '') + esc(pl.nom) + '</b>' +
-        '<span style="display:flex;gap:4px;align-items:center">' +
-        (poly ? '<span class="an-tag poly">🔄 Polyvalent</span>' : '') +
-        (best ? '<span class="an-tag best">Fort en ' + best.role + '</span>' : '') +
-        '</span></div>';
-      if (!rows.length) {
-        h += '<p class="mu" style="margin:0;font-size:12px">Aucune minute enregistrée sur ce filtre.</p>';
+    const pView = AN.postesView === 'role' ? 'role' : 'player';
+    const pRole = ['GB', 'DEF', 'MIL', 'ATT'].includes(AN.postesRole) ? AN.postesRole : 'ATT';
+    const teamEnc10 = A.teamEnc10 || 0;
+    const f1 = n => n.toFixed(1).replace('.', ',');
+    const META = {
+      GB:  { icon: '🧤', lbl: 'Gardien', color: '#38B6FF', desc: 'Buts encaissés / 10 min vs moy. équipe & clean sheets' },
+      DEF: { icon: '🛡️', lbl: 'Défense', color: '#818CF8', desc: 'Buts encaissés / 10 min quand il défend vs moy. équipe' },
+      MIL: { icon: '⚡', lbl: 'Milieu',  color: '#2DD4BF', desc: 'Impact collectif (+/− buts / 10 min) & buts+passes' },
+      ATT: { icon: '⚽', lbl: 'Attaque', color: '#FB923C', desc: 'Efficacité offensive (buts + passes / 10 min)' }
+    };
+    const evalRole = rs => {
+      const m10 = rs.min > 0 ? rs.min / 10 : 0;
+      const diff10 = m10 > 0 ? (rs.gf - rs.ga) / m10 : 0;
+      const ga10 = m10 > 0 ? (rs.g + rs.a) / m10 : 0;
+      const enc10 = m10 > 0 ? rs.ga / m10 : 0;
+      const qualified = rs.matches >= A.minM;
+      let mainStat = '', subLine = '', level = 'low', badge = 'À confirmer', rankVal = 0;
+      if (rs.role === 'GB') {
+        const delta = teamEnc10 > 0 ? Math.round((enc10 - teamEnc10) / teamEnc10 * 100) : 0;
+        const vs = enc10 === 0 ? '0 enc.' : (delta <= 0 ? delta + '% vs moy.' : '+' + delta + '% vs moy.');
+        mainStat = rs.ga === 0 ? '0 enc. / 10\'' : f1(enc10) + ' enc. / 10\'';
+        subLine = vs + (teamEnc10 > 0 ? ' (' + f1(teamEnc10) + ')' : '') + ' · ' + rs.cs + ' CS · ' + rs.ga + ' enc.';
+        rankVal = -enc10 + (rs.cs / Math.max(1, rs.matches)) * 0.5;
+        if (qualified) {
+          if (teamEnc10 > 0 ? enc10 <= teamEnc10 * 0.85 : enc10 <= 0.8) { level = 'top'; badge = 'Très solide'; }
+          else { level = 'ok'; badge = 'Fiable'; }
+        }
+      } else if (rs.role === 'DEF') {
+        const delta = teamEnc10 > 0 ? Math.round((enc10 - teamEnc10) / teamEnc10 * 100) : 0;
+        const vs = enc10 === 0 ? '0 enc.' : (delta <= 0 ? delta + '% vs moy.' : '+' + delta + '% vs moy.');
+        mainStat = rs.ga === 0 ? '0 enc. / 10\'' : f1(enc10) + ' enc. / 10\'';
+        subLine = vs + (teamEnc10 > 0 ? ' (moy. ' + f1(teamEnc10) + ')' : '') + ' · ' + rs.a + ' PD · ' + rs.winPct + '% V';
+        rankVal = -enc10 + (rs.a / Math.max(0.5, m10)) * 0.25;
+        if (qualified) {
+          if (teamEnc10 > 0 ? enc10 <= teamEnc10 * 0.85 : enc10 <= 0.8) { level = 'top'; badge = 'Très solide'; }
+          else { level = 'ok'; badge = 'Fiable'; }
+        }
+      } else if (rs.role === 'MIL') {
+        mainStat = anFmtSigned(diff10) + ' diff. / 10\'';
+        subLine = rs.g + ' B · ' + rs.a + ' PD · ' + rs.winPct + '% V';
+        rankVal = diff10 + ga10 * 0.5;
+        if (qualified) {
+          if (diff10 >= 1.0 && ga10 >= 0.8) { level = 'top'; badge = 'Très influent'; }
+          else { level = 'ok'; badge = 'Fiable'; }
+        }
       } else {
-        h += '<div class="an-role-grid">' + rows.map(rs => {
-          const isBest = best && best.role === rs.role;
-          const isLow = rs.matches < A.minM;
-          const mainVal = rs.role === 'GB'
-            ? (AN.weighted ? rs.weightedScore + '/100' : rs.gc10.toFixed(1).replace('.', ',') + ' enc./10\'')
-            : (AN.weighted ? rs.weightedScore + '/100' : anFmtSigned(rs.pm10) + '/10\'');
-          const sub = rs.role === 'GB'
-            ? rs.min + '\' · ' + rs.cs + ' CS · ' + rs.ga + ' enc.'
-            : rs.min + '\' · ' + rs.g + 'B ' + rs.a + 'PD · ' + rs.winPct + '%V';
-          return '<div class="an-role-pill' + (isBest ? ' best' : '') + (isLow ? ' low' : '') + '">' +
-            '<span><b>' + rs.role + '</b> <small>' + (isLow ? '(' + rs.matches + 'm < ' + A.minM + ')' : rs.matches + ' m.') + '</small></span>' +
-            '<b class="val">' + mainVal + '</b>' +
-            '<small class="mu">' + sub + '</small></div>';
-        }).join('') + '</div>';
+        mainStat = f1(ga10) + ' G/A / 10\'';
+        subLine = rs.g + ' B · ' + rs.a + ' PD · ' + rs.winPct + '% V';
+        rankVal = ga10 + diff10 * 0.25;
+        if (qualified) {
+          if (ga10 >= 1.5) { level = 'top'; badge = 'Très décisif'; }
+          else if (ga10 >= 0.4 || rs.winPct >= 60) { level = 'ok'; badge = 'Apport positif'; }
+        }
       }
-      h += '</div>';
-    });
+      return { rs, enc10, ga10, diff10, qualified, mainStat, subLine, level, badge, rankVal };
+    };
+
+    h += '<div class="card" style="gap:10px">';
+    h += '<div class="lbl-row"><p class="lbl" style="margin:0">📊 Impact par joueur &amp; par poste</p>' +
+      (teamEnc10 > 0 ? '<span class="mu" style="font-size:11px">Moy. équipe : ' + f1(teamEnc10) + ' enc./10\'</span>' : '') + '</div>';
+    h += '<div class="seg" style="padding:3px">' +
+      '<button type="button" class="' + (pView === 'player' ? 'on' : '') + '" data-a="anPView" data-v="player" style="min-height:38px;font-size:13px">👤 Par joueur</button>' +
+      '<button type="button" class="' + (pView === 'role' ? 'on' : '') + '" data-a="anPView" data-v="role" style="min-height:38px;font-size:13px">🎯 Par poste</button></div>';
+    h += '<div class="an-p-legend"><span>🟢 Très à l\'aise</span><span>🟡 Fiable</span><span>⚪ À confirmer (&lt; ' + A.minM + ' m.)</span></div>';
+
+    if (pView === 'player') {
+      const activePls = [], emptyPls = [];
+      squad.forEach(pl => {
+        const rObj = A.roleMap[pl.id] || {};
+        const rList = ['GB', 'DEF', 'MIL', 'ATT'].map(rl => rObj[rl]).filter(Boolean);
+        if (rList.length) activePls.push({ pl, rList });
+        else emptyPls.push(pl);
+      });
+      if (!activePls.length) {
+        h += '<p class="mu" style="margin:4px 0;font-size:13px">Aucune minute enregistrée sur ce filtre.</p>';
+      }
+      activePls.forEach(({ pl, rList }) => {
+        const evals = rList.map(evalRole);
+        const totalMin = evals.reduce((s, e) => s + e.rs.min, 0);
+        const q = evals.filter(e => e.qualified);
+        const bestQ = q.length ? q.slice().sort((a, b) => b.rankVal - a.rankVal)[0] : null;
+        const mostPlayed = evals.slice().sort((a, b) => b.rs.min - a.rs.min)[0];
+        const headline = bestQ
+          ? '<span class="an-lvl ' + bestQ.level + '">' + META[bestQ.rs.role].icon + ' ' + bestQ.badge + ' en ' + bestQ.rs.role + '</span>'
+          : '<span class="an-lvl low">⏳ À confirmer · surtout ' + mostPlayed.rs.role + '</span>';
+        const distBar = '<div class="an-dist">' +
+          '<div class="an-dist-top"><span>Temps joué : <b>' + totalMin + '\'</b></span><span>' + evals.map(e => e.rs.role + ' ' + Math.round(e.rs.min / Math.max(1, totalMin) * 100) + '%').join(' · ') + '</span></div>' +
+          '<div class="an-dist-bar">' + evals.map(e => '<i style="width:' + (e.rs.min / Math.max(1, totalMin) * 100) + '%;background:' + META[e.rs.role].color + '"></i>').join('') + '</div></div>';
+        const cards = evals.slice().sort((a, b) => (b.qualified - a.qualified) || (b.rs.min - a.rs.min)).map(e => {
+          const m = META[e.rs.role], hl = bestQ && bestQ.rs.role === e.rs.role;
+          return '<div class="an-role-pill' + (hl ? ' best' : '') + (e.qualified ? '' : ' low') + '">' +
+            '<div class="an-rp-top"><span>' + m.icon + ' <b>' + m.lbl + '</b> <small>' + e.rs.matches + ' m. (' + e.rs.min + '\')</small></span>' +
+            '<span class="an-lvl sm ' + e.level + '">' + esc(e.badge) + '</span></div>' +
+            '<b class="val">' + esc(e.mainStat) + '</b>' +
+            '<small class="mu">' + esc(e.subLine) + '</small></div>';
+        }).join('');
+        h += '<div class="an-pl-card">' +
+          '<div class="an-pl-head"><b>' + (pl.numero ? '<span class="an-num">' + esc(pl.numero) + '</span>' : '') + esc(pl.nom) + '</b>' + headline + '</div>' +
+          distBar + '<div class="an-role-grid' + (evals.length === 1 ? ' one' : '') + '">' + cards + '</div></div>';
+      });
+      if (emptyPls.length) {
+        h += '<button type="button" class="an-empty-toggle" data-a="anPEmpty">' +
+          '<span>' + (AN.postesShowEmpty ? '▾' : '▸') + ' Sans minutes sur ce filtre (' + emptyPls.length + ')</span>' +
+          '<span class="mu">' + esc(emptyPls.slice(0, 4).map(p => p.nom).join(', ') + (emptyPls.length > 4 ? '…' : '')) + '</span></button>';
+        if (AN.postesShowEmpty) {
+          h += '<p class="mu" style="margin:-4px 4px 2px;font-size:12px">' + esc(emptyPls.map(p => p.nom).join(', ')) + ' — apparaîtront dès leur prochain match avec suivi live des changements.</p>';
+        }
+      }
+    } else {
+      const m = META[pRole];
+      h += '<div class="scroll-x">' + ['GB', 'DEF', 'MIL', 'ATT'].map(rk =>
+        '<button type="button" class="chip' + (pRole === rk ? ' on' : '') + '" data-a="anPRole" data-v="' + rk + '">' + META[rk].icon + ' ' + rk + '</button>'
+      ).join('') + '</div>';
+      h += '<p class="mu" style="margin:-2px 2px 0;font-size:12px"><b>' + m.icon + ' ' + m.lbl + '</b> — ' + esc(m.desc) + '.</p>';
+      const entries = [];
+      squad.forEach(pl => {
+        const rs = A.roleMap[pl.id] && A.roleMap[pl.id][pRole];
+        if (rs) entries.push({ pl, ev: evalRole(rs) });
+      });
+      entries.sort((a, b) => (b.ev.qualified - a.ev.qualified) || (b.ev.rankVal - a.ev.rankVal));
+      if (!entries.length) {
+        h += '<p class="mu" style="margin:6px 0;font-size:13px">Aucun joueur testé en <b>' + m.lbl + '</b> sur ce filtre.</p>';
+      } else {
+        const maxW = Math.max(0.5, ...entries.map(x => (pRole === 'GB' || pRole === 'DEF') ? Math.max(0.2, (Math.max(2.5, teamEnc10 * 2)) - x.ev.enc10) : (pRole === 'ATT' ? Math.max(0.2, x.ev.ga10) : Math.max(0.2, x.ev.diff10 + 1))));
+        h += entries.map((item, idx) => {
+          const { pl, ev } = item;
+          const raw = (pRole === 'GB' || pRole === 'DEF') ? Math.max(0.2, (Math.max(2.5, teamEnc10 * 2)) - ev.enc10) : (pRole === 'ATT' ? Math.max(0.2, ev.ga10) : Math.max(0.2, ev.diff10 + 1));
+          const pct = Math.min(100, Math.round(raw / maxW * 100));
+          return '<div class="an-rank-row' + (ev.qualified && idx === 0 ? ' best' : '') + '">' +
+            '<div class="an-rp-top"><span style="display:flex;align-items:center;gap:6px"><small class="mu">#' + (idx + 1) + '</small>' +
+            (pl.numero ? '<span class="an-num">' + esc(pl.numero) + '</span>' : '') +
+            '<b>' + esc(pl.nom) + '</b> <small class="mu">· ' + ev.rs.matches + ' m. (' + ev.rs.min + '\')</small></span>' +
+            '<span class="an-lvl sm ' + ev.level + '">' + esc(ev.qualified ? ev.badge : '⏳ ' + ev.rs.matches + ' m. < ' + A.minM) + '</span></div>' +
+            '<div class="an-rank-bar-row"><div class="an-dist-bar" style="flex:1"><i style="width:' + pct + '%;background:' + m.color + ';opacity:' + (ev.qualified ? '1' : '.45') + '"></i></div>' +
+            '<b style="font-family:var(--cd);font-size:16px;white-space:nowrap">' + esc(ev.mainStat) + '</b></div>' +
+            '<small class="mu">' + esc(ev.subLine) + '</small></div>';
+        }).join('');
+      }
+    }
     h += '</div>';
   }
 
@@ -892,6 +1004,9 @@ function analyseScreenHtml() {
 ACT.anSid = (el, d) => { if (!canManage()) return; AN.sid = d.v || ''; anSaveOpts(); render(); };
 ACT.anCat = (el, d) => { if (!canManage()) return; AN.cat = d.v || 'all'; anSaveOpts(); render(); };
 ACT.anTab = (el, d) => { if (!canManage()) return; AN.tab = d.v || 'synth'; anSaveOpts(); render(); };
+ACT.anPView = (el, d) => { if (!canManage()) return; AN.postesView = d.v === 'role' ? 'role' : 'player'; anSaveOpts(); render(); };
+ACT.anPRole = (el, d) => { if (!canManage()) return; AN.postesRole = ['GB', 'DEF', 'MIL', 'ATT'].includes(d.v) ? d.v : 'ATT'; anSaveOpts(); render(); };
+ACT.anPEmpty = () => { if (!canManage()) return; AN.postesShowEmpty = !AN.postesShowEmpty; render(); };
 ACT.anWeight = () => { if (!canManage()) return; AN.weighted = !AN.weighted; anSaveOpts(); render(); };
 ACT.anLiveOnly = () => { if (!canManage()) return; AN.onlyLiveHist = !AN.onlyLiveHist; anSaveOpts(); render(); };
 ACT.anMinM = (el, d) => { if (!canManage()) return; AN.minMatches = num(d.v) || 2; anSaveOpts(); render(); };
