@@ -652,9 +652,6 @@ function analyseScreenHtml() {
     '<button type="button" class="chip' + (sid === '*' ? ' on' : '') + '" data-a="anSid" data-v="*">Toutes</button>' +
     '<button type="button" class="chip' + (AN.weighted ? ' on' : '') + '" data-a="anWeight">⚖️ Pondérée : ' + (AN.weighted ? 'ON' : 'OFF') + '</button>' +
     '</div>';
-  h += '<div class="row" style="gap:6px;flex-wrap:wrap">' +
-    '<button type="button" class="chip' + (AN.onlyLiveHist ? ' on' : '') + '" data-a="anLiveOnly">' + (AN.onlyLiveHist ? '🔒 Compo live suivie uniquement' : '⚠️ Tous matchs (incl. anciens)') + '</button>' +
-    '</div>';
   h += '<div class="scroll-x">' +
     [['all', 'Tous'], ['noint', 'Hors interne']].concat(catOpts.map(c => [c, matchCatLbl(c)])).map(([k, l]) =>
       '<button type="button" class="chip' + (AN.cat === k ? ' on' : '') + '" data-a="anCat" data-v="' + esc(k) + '">' + esc(l) + '</button>'
@@ -663,13 +660,18 @@ function analyseScreenHtml() {
     '<span class="mu" style="flex:none">Seuil :</span>' +
     [1, 2, 3, 5].map(k => '<button type="button" class="chip' + (AN.minMatches === k ? ' on' : '') + '" style="min-height:28px;padding:0 9px;font-size:11.5px" data-a="anMinM" data-v="' + k + '">≥ ' + k + ' m.</button>').join('') +
     '</div>';
-  h += '<div class="an-fiab">' +
+  h += '<button type="button" class="an-fiab an-fiab-btn' + (AN.onlyLiveHist ? ' on' : '') + '" data-a="anLiveOnly" aria-pressed="' + (AN.onlyLiveHist ? 'true' : 'false') + '">' +
+    '<div class="an-fiab-txt">' +
     (AN.onlyLiveHist
       ? '🔒 <b>' + plural(A.totalM, 'match fiable analysé', 'matchs fiables analysés') + '</b> · <span class="win">' + A.v + 'V</span> <span class="draw">' + A.n + 'N</span> <span class="loss">' + A.d + 'D</span>' +
-        (A.excludedOldCount ? '<br><span class="mu">' + plural(A.excludedOldCount, 'ancien match écarté', 'anciens matchs écartés') + ' (avant le suivi live des changements).</span>' : '')
+        (A.excludedOldCount ? '<br><span class="mu">' + plural(A.excludedOldCount, 'ancien match écarté', 'anciens matchs écartés') + ' (avant le suivi live).</span>' : '')
       : '⚠️ <b>' + plural(A.totalM, 'match analysé', 'matchs analysés') + '</b> · <span class="win">' + A.v + 'V</span> <span class="draw">' + A.n + 'N</span> <span class="loss">' + A.d + 'D</span>' +
-        '<br><span class="mu">' + A.histCount + ' avec suivi live · ' + A.startOnlyCount + ' anciens (compo de départ seule).</span>') +
-    '</div>';
+        '<br><span class="mu">' + A.histCount + ' suivi live · ' + A.startOnlyCount + ' anciens inclus (compo de départ seule).</span>') +
+    '</div>' +
+    '<span class="an-fiab-pill">' + (AN.onlyLiveHist
+      ? (A.excludedOldCount ? 'Inclure +' + A.excludedOldCount : 'Filtre ON')
+      : 'Fiables seuls') + '</span>' +
+    '</button>';
   h += '</div>';
 
   // Sous-navigation des 4 vues
@@ -680,7 +682,7 @@ function analyseScreenHtml() {
 
   if (!A.totalM) {
     h += '<div class="empty">' + (AN.onlyLiveHist && A.excludedOldCount
-      ? 'Aucun match avec suivi live de la composition sur ce filtre.<br><small class="mu">' + plural(A.excludedOldCount, 'ancien match est écarté', 'anciens matchs sont écartés') + ' pour éviter une analyse faussée. L\'analyse s\'enrichira dès les prochains matchs !</small>'
+      ? 'Aucun match avec suivi live de la composition sur ce filtre.<br><small class="mu">' + plural(A.excludedOldCount, 'ancien match est écarté', 'anciens matchs sont écartés') + ' pour éviter une analyse faussée.</small><br><button type="button" class="chip on" style="margin-top:10px" data-a="anLiveOnly">Inclure les ' + A.excludedOldCount + ' anciens matchs</button>'
       : 'Aucun match terminé sur ce filtre pour lancer l\'analyse.') + '</div>';
     return h;
   }

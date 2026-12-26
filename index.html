@@ -853,6 +853,11 @@ textarea.inp{font-family:inherit;font-size:15px;line-height:1.4}
 .an-seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px}
 .an-seg button{font-size:12.5px;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .an-fiab{font-size:11.5px;line-height:1.35;padding:6px 10px;border-radius:10px;background:var(--s2);border:1px solid var(--line)}
+.an-fiab-btn{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;color:var(--tx);padding:8px 10px;cursor:pointer}
+.an-fiab-btn.on{border-color:rgba(var(--c2-rgb),.4)}
+.an-fiab-txt{flex:1;min-width:0}
+.an-fiab-pill{flex:none;font-size:11px;font-weight:800;padding:5px 10px;border-radius:999px;background:rgba(var(--c2-rgb),.18);color:var(--c2);border:1px solid rgba(var(--c2-rgb),.45);white-space:nowrap}
+:root[data-theme="light"] .an-fiab-pill{color:var(--c1);background:rgba(var(--c1-rgb),.1);border-color:rgba(var(--c1-rgb),.3)}
 .an-bullet{font-size:12.5px;line-height:1.4;padding:8px 10px;border-radius:11px;border-left:3px solid var(--win);background:rgba(40,180,99,.09)}
 .an-bullet.tip{border-left-color:#F59E0B;background:rgba(245,158,11,.10)}
 .an-pitch{position:relative;width:100%;aspect-ratio:300/220;border-radius:14px;overflow:hidden;background:radial-gradient(circle at 50% 50%,#145435 0%,#0d3a24 72%,#082316 100%);border:1px solid rgba(255,255,255,.15)}
